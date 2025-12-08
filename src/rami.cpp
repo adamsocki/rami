@@ -106,7 +106,24 @@ void RamiUpdate() {
     }
 
     rami->shouldClose = glfwWindowShouldClose(rami->window);
-    
+
+    // Camera movement with WASD + QE
+    int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
+    int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
+    int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
+    int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
+    int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS ||
+             glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
+    int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+               glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
+
+    ProcessCameraMovement(&rami->camera, forward, backward, left, right, up, down, (float)rami->deltaTime);
+
+    // Exit on ESC
+    if (glfwGetKey(rami->window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+        glfwSetWindowShouldClose(rami->window, GLFW_TRUE);
+    }
+
     // Process input
     GameInput();
     

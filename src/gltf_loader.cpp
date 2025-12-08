@@ -1,8 +1,8 @@
 #define CGLTF_IMPLEMENTATION
-#include "cgltf.h"
+#include "../external/cgltf.h"
 
 #define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
+#include "../external/stb_image.h"
 
 #include "gltf_loader.h"
 #include "vulkan.h"
