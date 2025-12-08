@@ -1,13 +1,22 @@
 #!/bin/bash
 
-echo "Compiling Rami project..."
-gcc src/main.cpp src/rami.c src/game.c -o rami -L$(brew --prefix glfw)/lib -lglfw -framework OpenGL
+echo "Building Rami project with CMake..."
+
+# Create build directory
+mkdir -p build
+cd build
+
+# Configure with CMake
+cmake ..
+
+# Build the project
+make
 
 if [ $? -eq 0 ]; then
-    echo "Compilation successful!"
+    echo "Build successful!"
     echo "Running the application..."
     ./rami
 else
-    echo "Compilation failed!"
+    echo "Build failed!"
     exit 1
 fi

@@ -1,5 +1,6 @@
 #include "rami.h"
 #include "window.h"
+#include "vulkan.h"
 
 struct Rami* rami = NULL;
 
@@ -18,19 +19,30 @@ void InitRami(int width, int height, const char* title)
     //rami->myWindow.window_height = height;
     
     
-    rami->window_width = width;
-    rami->window_height = height;
-    rami->should_close = 0;
-    rami->background_color[0] = 0.0f;
-    rami->background_color[1] = 0.0f;
-    rami->background_color[2] = 0.0f;
-    rami->mouse_x = 0.0;
-    rami->mouse_y = 0.0;
-    rami->mouse_button_left = 0;
-    rami->mouse_button_right = 0;
-    rami->delta_time = 0.0;
-    rami->last_time = 0.0;
+    rami->windowWidth = width;
+    rami->windowHeight = height;
+    rami->shouldClose = 0;
+    rami->backgroundColor[0] = 0.0f;
+    rami->backgroundColor[1] = 0.0f;
+    rami->backgroundColor[2] = 0.0f;
+    rami->mouseX = 0.0;
+    rami->mouseY = 0.0;
+    rami->mouseButtonLeft = 0;
+    rami->mouseButtonRight = 0;
+    rami->deltaTime = 0.0;
+    rami->lastTime = 0.0;
+    rami->vulkanContext = NULL;
     
+    // Initialize entity manager
+    LOG_SYSTEM("Initializing entity manager...\n");
+    InitializeEntityManager(&rami->entityManager);
+    LOG_SYSTEM("Entity manager initialized\n");
+
+    // Initialize camera
+    LOG_SYSTEM("Initializing camera...\n");
+    InitCamera(&rami->camera, CameraType_Free);
+    LOG_SYSTEM("Camera initialized\n");
+
     if (!glfwInit()) {
         fprintf(stderr, "Failed to initialize GLFW\n");
         free(rami);
@@ -38,8 +50,7 @@ void InitRami(int width, int height, const char* title)
         return;
     }
     
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1);
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     
     rami->window = glfwCreateWindow(width, height, title, NULL, NULL);
     if (!rami->window) {
@@ -50,58 +61,89 @@ void InitRami(int width, int height, const char* title)
         return;
     }
     
-    glfwMakeContextCurrent(rami->window);
-    glfwGetFramebufferSize(rami->window, &rami->window_width, &rami->window_height);
+    glfwGetFramebufferSize(rami->window, &rami->windowWidth, &rami->windowHeight);
     
-    rami->last_time = glfwGetTime();
+    if (!InitVulkan(rami->window, width, height)) {
+        fprintf(stderr, "Failed to initialize Vulkan\n");
+        glfwDestroyWindow(rami->window);
+        glfwTerminate();
+        free(rami);
+        rami = NULL;
+        return;
+    }
+    
+    rami->lastTime = glfwGetTime();
 }
 
 void RamiUpdate() {
     if (!rami || !rami->window) return;
 
-    double current_time = glfwGetTime();
-    rami->delta_time = current_time - rami->last_time;
-    rami->last_time = current_time;
+    double currentTime = glfwGetTime();
+    rami->deltaTime = currentTime - rami->lastTime;
+    rami->lastTime = currentTime;
 
-    double prev_mouse_x = rami->mouse_x;
-    double prev_mouse_y = rami->mouse_y;
-    int prev_mouse_left = rami->mouse_button_left;
-    int prev_mouse_right = rami->mouse_button_right;
+    double prevMouseX = rami->mouseX;
+    double prevMouseY = rami->mouseY;
+    int prevMouseLeft = rami->mouseButtonLeft;
+    int prevMouseRight = rami->mouseButtonRight;
 
-    glfwGetCursorPos(rami->window, &rami->mouse_x, &rami->mouse_y);
-    rami->mouse_button_left = glfwGetMouseButton(rami->window, GLFW_MOUSE_BUTTON_LEFT);
-    rami->mouse_button_right = glfwGetMouseButton(rami->window, GLFW_MOUSE_BUTTON_RIGHT);
+    glfwGetCursorPos(rami->window, &rami->mouseX, &rami->mouseY);
+    rami->mouseButtonLeft = glfwGetMouseButton(rami->window, GLFW_MOUSE_BUTTON_LEFT);
+    rami->mouseButtonRight = glfwGetMouseButton(rami->window, GLFW_MOUSE_BUTTON_RIGHT);
 
-    if (rami->mouse_button_left == GLFW_PRESS && prev_mouse_left == GLFW_RELEASE) {
-        LOG_INPUT("Left mouse button pressed at (%.0f, %.0f)\n", rami->mouse_x, rami->mouse_y);
+    if (rami->mouseButtonLeft == GLFW_PRESS && prevMouseLeft == GLFW_RELEASE) {
+        LOG_INPUT("Left mouse button pressed at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
     }
-    if (rami->mouse_button_left == GLFW_RELEASE && prev_mouse_left == GLFW_PRESS) {
-        LOG_INPUT("Left mouse button released at (%.0f, %.0f)\n", rami->mouse_x, rami->mouse_y);
-    }
-
-    if (rami->mouse_button_right == GLFW_PRESS && prev_mouse_right == GLFW_RELEASE) {
-        LOG_INPUT("Right mouse button pressed at (%.0f, %.0f)\n", rami->mouse_x, rami->mouse_y);
-    }
-    if (rami->mouse_button_right == GLFW_RELEASE && prev_mouse_right == GLFW_PRESS) {
-        LOG_INPUT("Right mouse button released at (%.0f, %.0f)\n", rami->mouse_x, rami->mouse_y);
+    if (rami->mouseButtonLeft == GLFW_RELEASE && prevMouseLeft == GLFW_PRESS) {
+        LOG_INPUT("Left mouse button released at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
     }
 
-    rami->should_close = glfwWindowShouldClose(rami->window);
+    if (rami->mouseButtonRight == GLFW_PRESS && prevMouseRight == GLFW_RELEASE) {
+        LOG_INPUT("Right mouse button pressed at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
+    }
+    if (rami->mouseButtonRight == GLFW_RELEASE && prevMouseRight == GLFW_PRESS) {
+        LOG_INPUT("Right mouse button released at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
+    }
+
+    rami->shouldClose = glfwWindowShouldClose(rami->window);
     
-    glClearColor(rami->background_color[0], rami->background_color[1], rami->background_color[2], 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    // Process input
+    GameInput();
     
-    glfwSwapBuffers(rami->window);
+    // Update game logic
+    GameUpdate();
+    
+    // Render game (this also calls GameInit on first run)
+    GameRender();
+    
+    DrawFrame();
+    
     glfwPollEvents();
 }
 
 void RamiCleanup() {
+    LOG_SYSTEM("Starting cleanup...\n");
+    
     if (rami) {
+        // Cleanup entity manager
+        LOG_SYSTEM("Cleaning up entity manager...\n");
+        CleanupEntityManager(&rami->entityManager);
+        LOG_SYSTEM("Entity manager cleaned up\n");
+        
         if (rami->window) {
+            LOG_SYSTEM("Destroying window...\n");
             glfwDestroyWindow(rami->window);
         }
+        LOG_SYSTEM("Freeing rami struct...\n");
         free(rami);
         rami = NULL;
     }
+    
+    LOG_SYSTEM("Cleaning up Vulkan...\n");
+    CleanupVulkan();
+    LOG_SYSTEM("Vulkan cleaned up\n");
+    
+    LOG_SYSTEM("Terminating GLFW...\n");
     glfwTerminate();
+    LOG_SYSTEM("Cleanup complete\n");
 }

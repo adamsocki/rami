@@ -1,37 +1,56 @@
 #ifndef RAMI_H
 #define RAMI_H
 
-#define GL_SILENCE_DEPRECATION
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <GLFW/glfw3.h>
 #include "window.h"
 #include "log.h"
+#include "vulkan.h"
+#include "entity.h"
+#include "camera.h"
 
 struct Rami {
     struct Window myWindow;
 
     GLFWwindow* window;
-    int window_width;
-    int window_height;
-    int should_close;
+    int windowWidth;
+    int windowHeight;
+    int shouldClose;
     
-    float background_color[3];
+    float backgroundColor[3];
     
-    double mouse_x;
-    double mouse_y;
-    int mouse_button_left;
-    int mouse_button_right;
+    double mouseX;
+    double mouseY;
+    int mouseButtonLeft;
+    int mouseButtonRight;
     
-    double delta_time;
-    double last_time;
+    double deltaTime;
+    double lastTime;
+
+    struct VulkanContext* vulkanContext;
+    struct EntityManager entityManager;
+    struct Camera camera;
 };
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 extern struct Rami* rami;
 
 void InitRami(int width, int height, const char* title);
 void RamiUpdate();
 void RamiCleanup();
+
+// Game functions
+void GameInit();
+void GameUpdate();
+void GameRender();
+void GameInput();
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

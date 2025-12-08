@@ -2,6 +2,13 @@
 rami
 hello_world
 
+# CMake build files
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
 # Object files
 *.o
 *.obj
