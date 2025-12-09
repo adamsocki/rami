@@ -1,62 +1,64 @@
 #include "rami.h"
+#include "gltf_loader.h"
+#include <math.h>
 
-static struct EntityHandle testPlayer;
-static struct EntityHandle testEnemy;
+// glTF model state
+static struct GLTFModel duckModel;
+static int modelLoaded = 0;
+
+// Spawned entities
+#define MAX_SPAWNED_ENTITIES 200
+static struct EntityHandle spawnedEntities[MAX_SPAWNED_ENTITIES];
+static int spawnedCount = 0;
+
+// Orbit parameters
+struct OrbitData {
+    float radius;
+    float speed;
+    float height;
+    float angle;
+    float color_tint[3];
+};
+static struct OrbitData orbitData[MAX_SPAWNED_ENTITIES];
+
+// Spawn cooldown
+static double lastSpawnTime = 0.0;
+static const double SPAWN_COOLDOWN = 0.1;
+
 static int entitiesInitialized = 0;
+
+// Forward declarations
+static float RandomFloat(float min, float max);
+static void SpawnOrbitingEntity();
+static void ClearAllSpawned();
 
 void GameInit() {
     if (!entitiesInitialized) {
         LOG_SYSTEM("Initializing game entities...\n");
-        
-        // Check if rami and entity_manager are valid
+
         if (!rami) {
             LOG_SYSTEM("ERROR: rami is NULL\n");
             return;
         }
-        
-        // Create test player
-        testPlayer = AddEntity(&rami->entityManager, EntityType_Player);
-        if (testPlayer.indexInInfo != -1) {
-            struct Player* player = GetPlayer(&rami->entityManager, testPlayer);
-            if (player) {
-                player->position.x = 0.0f;
-                player->position.y = 0.0f;
-                player->position.z = 0.0f;
-                player->velocity.vx = 0.0f;
-                player->velocity.vy = 0.0f;
-                player->velocity.vz = 0.0f;
-                player->render.r = 1.0f;
-                player->render.g = 0.0f;
-                player->render.b = 0.0f;
-                player->render.a = 1.0f;
-                player->render.size = 1.0f;
-                player->health = 100.0f;
-                LOG_SYSTEM("Test player created successfully\n");
-            }
+
+        // Load glTF model
+        LOG_SYSTEM("Loading Duck model...\n");
+        const char* modelPath = "../assets/models/Duck.glb";
+
+        if (LoadGLTF(modelPath, &duckModel)) {
+            LOG_SYSTEM("Duck model loaded successfully!\n");
+            LOG_SYSTEM("  Meshes: %u\n", duckModel.mesh_count);
+            LOG_SYSTEM("  Materials: %u\n", duckModel.material_count);
+            LOG_SYSTEM("  Textures: %u\n", duckModel.texture_count);
+            modelLoaded = 1;
+        } else {
+            LOG_ERROR("Failed to load Duck model from %s\n", modelPath);
+            LOG_ERROR("Download from: https://github.com/KhronosGroup/glTF-Sample-Models\n");
+            modelLoaded = 0;
         }
-        
-        // Create test enemy
-        testEnemy = AddEntity(&rami->entityManager, EntityType_Enemy);
-        if (testEnemy.indexInInfo != -1) {
-            struct Enemy* enemy = GetEnemy(&rami->entityManager, testEnemy);
-            if (enemy) {
-                enemy->position.x = 2.0f;
-                enemy->position.y = 0.0f;
-                enemy->position.z = 0.0f;
-                enemy->velocity.vx = -0.5f;
-                enemy->velocity.vy = 0.0f;
-                enemy->velocity.vz = 0.0f;
-                enemy->render.r = 0.0f;
-                enemy->render.g = 0.0f;
-                enemy->render.b = 1.0f;
-                enemy->render.a = 1.0f;
-                enemy->render.size = 1.0f;
-                enemy->health = 50.0f;
-                enemy->speed = 1.0f;
-                LOG_SYSTEM("Test enemy created successfully\n");
-            }
-        }
-        
+
+        spawnedCount = 0;
+        lastSpawnTime = 0.0;
         entitiesInitialized = 1;
     }
 }
@@ -65,7 +67,7 @@ void GameRender() {
     rami->backgroundColor[0] = 0.1f;
     rami->backgroundColor[1] = 0.5f;
     rami->backgroundColor[2] = 0.2f;
-    
+
     // Initialize entities on first render
     GameInit();
 }
@@ -83,22 +85,127 @@ void GameInput() {
 
     ProcessCameraMovement(&rami->camera, forward, backward, left, right, up, down, rami->deltaTime);
 
-    if (rami->mouseButtonLeft) {
-        LOG_INPUT("Game handling mouse click at: %.0f, %.0f\n", rami->mouseX, rami->mouseY);
+    // Left-click to spawn entity
+    if (rami->mouseButtonLeft && modelLoaded && spawnedCount < MAX_SPAWNED_ENTITIES) {
+        double currentTime = glfwGetTime();
+        if (currentTime - lastSpawnTime > SPAWN_COOLDOWN) {
+            SpawnOrbitingEntity();
+            lastSpawnTime = currentTime;
+        }
+    }
+
+    // Right-click to clear all
+    if (rami->mouseButtonRight) {
+        ClearAllSpawned();
     }
 }
 
 void GameUpdate() {
-    if (!entitiesInitialized) return;
-    
-    // Update test enemy position
-    struct Enemy* enemy = GetEnemy(&rami->entityManager, testEnemy);
-    if (enemy) {
-        enemy->position.x += enemy->velocity.vx * rami->deltaTime;
-        
-        // Bounce back when reaching limits
-        if (enemy->position.x < -3.0f || enemy->position.x > 3.0f) {
-            enemy->velocity.vx = -enemy->velocity.vx;
+    if (!entitiesInitialized || !modelLoaded) return;
+
+    // Update orbital motion for all spawned entities
+    for (int i = 0; i < spawnedCount; i++) {
+        struct GameObject* obj = GetGameObject(&rami->entityManager, spawnedEntities[i]);
+        if (obj) {
+            // Update orbital angle
+            orbitData[i].angle += orbitData[i].speed * rami->deltaTime;
+
+            // Calculate orbital position
+            obj->position.x = cosf(orbitData[i].angle) * orbitData[i].radius;
+            obj->position.z = sinf(orbitData[i].angle) * orbitData[i].radius;
+            obj->position.y = orbitData[i].height;
         }
+    }
+}
+
+// Random float between min and max
+static float RandomFloat(float min, float max) {
+    return min + ((float)rand() / RAND_MAX) * (max - min);
+}
+
+// Spawn a new orbiting entity
+static void SpawnOrbitingEntity() {
+    if (spawnedCount >= MAX_SPAWNED_ENTITIES) {
+        LOG_SYSTEM("Max entities reached (%d)\n", MAX_SPAWNED_ENTITIES);
+        return;
+    }
+
+    // Create GameObject entity
+    struct EntityHandle handle = AddEntity(&rami->entityManager, EntityType_GameObject);
+    if (handle.indexInInfo == -1) {
+        LOG_ERROR("Failed to create entity\n");
+        return;
+    }
+
+    struct GameObject* obj = GetGameObject(&rami->entityManager, handle);
+    if (!obj) {
+        LOG_ERROR("Failed to get GameObject\n");
+        return;
+    }
+
+    // Set up orbit parameters
+    int index = spawnedCount;
+    orbitData[index].radius = RandomFloat(3.0f, 8.0f);
+    orbitData[index].speed = RandomFloat(0.5f, 2.0f);
+    orbitData[index].height = RandomFloat(-2.0f, 2.0f);
+    orbitData[index].angle = RandomFloat(0.0f, 6.28318f);
+    orbitData[index].color_tint[0] = RandomFloat(0.7f, 1.0f);
+    orbitData[index].color_tint[1] = RandomFloat(0.7f, 1.0f);
+    orbitData[index].color_tint[2] = RandomFloat(0.7f, 1.0f);
+
+    // Set initial position
+    obj->position.x = cosf(orbitData[index].angle) * orbitData[index].radius;
+    obj->position.z = sinf(orbitData[index].angle) * orbitData[index].radius;
+    obj->position.y = orbitData[index].height;
+
+    // Zero velocity
+    obj->velocity.vx = 0.0f;
+    obj->velocity.vy = 0.0f;
+    obj->velocity.vz = 0.0f;
+
+    // Set render properties
+    obj->render.r = orbitData[index].color_tint[0];
+    obj->render.g = orbitData[index].color_tint[1];
+    obj->render.b = orbitData[index].color_tint[2];
+    obj->render.a = 1.0f;
+    obj->render.size = 0.03f;  // Scale for visibility
+
+    // Use first mesh and material from loaded model
+    if (duckModel.mesh_count > 0) {
+        obj->render.mesh_index = duckModel.mesh_indices[0];
+    } else {
+        obj->render.mesh_index = -1;
+    }
+
+    if (duckModel.material_count > 0) {
+        obj->render.material_index = duckModel.material_indices[0];
+    } else {
+        obj->render.material_index = -1;
+    }
+
+    spawnedEntities[index] = handle;
+    spawnedCount++;
+
+    LOG_SYSTEM("Spawned entity %d (total: %d/%d) - mesh_index=%d, material_index=%d\n",
+               index + 1, spawnedCount, MAX_SPAWNED_ENTITIES,
+               obj->render.mesh_index, obj->render.material_index);
+}
+
+// Clear all spawned entities
+static void ClearAllSpawned() {
+    for (int i = 0; i < spawnedCount; i++) {
+        DeleteEntity(&rami->entityManager, spawnedEntities[i]);
+    }
+    LOG_SYSTEM("Cleared %d entities\n", spawnedCount);
+    spawnedCount = 0;
+}
+
+// Cleanup glTF resources
+void GameCleanup() {
+    if (modelLoaded) {
+        LOG_SYSTEM("Cleaning up glTF model resources...\n");
+        DestroyGLTFModel(&duckModel);
+        FreeGLTFModel(&duckModel);
+        modelLoaded = 0;
     }
 }

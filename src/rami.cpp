@@ -142,6 +142,9 @@ void RamiCleanup() {
     LOG_SYSTEM("Starting cleanup...\n");
     
     if (rami) {
+        // Cleanup game resources first
+        GameCleanup();
+
         // Cleanup entity manager
         LOG_SYSTEM("Cleaning up entity manager...\n");
         CleanupEntityManager(&rami->entityManager);

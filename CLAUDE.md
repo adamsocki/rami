@@ -11,15 +11,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Memory-efficient with free list recycling
 - Fully integrated with main game loop
 
-**Rendering**: ✅ Vulkan-based triangle rendering
-- SPIR-V shader compilation
-- Proper Vulkan setup with validation layers
-- Ready for multi-entity rendering expansion
+**Rendering System**: ✅ Production-ready Vulkan renderer
+- SPIR-V shader compilation with vertex/fragment shaders
+- Multi-entity instanced rendering (10,000 instance capacity)
+- PBR material system with descriptor sets
+- Texture support with image sampling
+- Mesh system with vertex/index buffers
+- Multiple mesh support (256 meshes, 256 textures, 128 materials)
 
-**Next Development Phase**: Rendering Integration
-- Update Vulkan pipeline to render multiple entities
-- Add 3D transforms and camera system
-- Connect entity positions to vertex rendering
+**Camera System**: ✅ 3D camera with input controls
+- View and projection matrix generation
+- Mouse and keyboard input integration
+- Free-look camera controls
+
+**Asset Pipeline**: ✅ glTF model loading
+- glTF/glb file format support
+- Automatic mesh, material, and texture import
+- Integration with Vulkan rendering system
+
+**Next Development Phase**: Game Features & Content
+- Implement gameplay mechanics using entity system
+- Add more complex game objects and interactions
+- Expand visual effects and rendering features
+- Physics integration for collision and movement
 
 ## Build Commands
 
@@ -62,12 +76,13 @@ struct Rami {
     double delta_time, last_time;
     struct VulkanContext* vulkan_context;
     struct EntityManager entity_manager;
+    struct Camera* camera;
 };
 
 extern struct Rami* rami;  // Global singleton
 ```
 
-The singleton is accessed globally throughout the codebase via the `rami` pointer.
+The singleton is accessed globally throughout the codebase via the `rami` pointer. All major subsystems (Vulkan rendering, entity management, camera) are accessible through this global state.
 
 ### Entity System
 
@@ -83,37 +98,67 @@ Entity system files:
 - `src/entity.h` - Entity system definitions and component structures
 - `src/entity.cpp` - Entity manager implementation with handle-based access
 
+### Camera System
+
+The project includes a **3D camera system** with view and projection matrix generation:
+
+- **View Matrix**: Generated from camera position, rotation (yaw/pitch)
+- **Projection Matrix**: Perspective projection with configurable FOV and aspect ratio
+- **Input Controls**: Mouse and keyboard integration for camera movement
+- **Free-look**: First-person style camera controls
+
+Camera files:
+- `src/camera.h` - Camera structure and function declarations
+- `src/camera.cpp` - Camera matrix calculations and input handling
+
+The camera is integrated into the rendering pipeline and automatically updates view/projection matrices each frame.
+
 ### Main Loop Structure
 
 The application follows a simple init-update-cleanup pattern defined in `rami.cpp`:
 
-1. **InitRami()** - Initializes GLFW, creates window, initializes Vulkan and entity system
+1. **InitRami()** - Initializes GLFW, creates window, initializes Vulkan renderer, camera, and entity system
 2. **RamiUpdate()** - Per-frame update that:
    - Calculates delta time
-   - Polls mouse input
+   - Polls mouse and keyboard input
+   - Updates camera via `game_input()`
    - Updates game logic via `game_update()`
-   - Renders frame via Vulkan
+   - Renders frame via Vulkan with instanced drawing
    - Polls events
-3. **RamiCleanup()** - Destroys Vulkan context, entity manager, window, and terminates GLFW
+3. **RamiCleanup()** - Destroys Vulkan context, camera, entity manager, window, and terminates GLFW
 
 Game-specific code goes in `src/game.cpp` with functions like `game_init()`, `game_update()`, `game_render()` and `game_input()` that access the global `rami` state.
 
 ### Code Organization
 
+**Core Framework:**
 - `src/rami.h` - Core framework header with struct definition, macros, and function declarations
 - `src/rami.cpp` - Framework implementation (init, update, cleanup)
 - `src/main.cpp` - Application entry point with main game loop
 - `src/game.cpp` - Game-specific logic with entity creation and updates
+
+**Entity System:**
 - `src/entity.h` - Entity system definitions and component structures
-- `src/entity.cpp` - Entity manager implementation
+- `src/entity.cpp` - Entity manager implementation with handle-based access
+
+**Rendering System:**
+- `src/vulkan.h` - Vulkan rendering system definitions (contexts, meshes, materials, textures)
+- `src/vulkan.cpp` - Vulkan rendering implementation with instancing support
 - `src/camera.h` - Camera system definitions
 - `src/camera.cpp` - Camera implementation with view/projection matrices
-- `src/math_util.h` - Linear algebra utilities
+- `shaders/vert.glsl` - Vertex shader (GLSL, compiled to SPIR-V)
+- `shaders/frag.glsl` - Fragment shader (GLSL, compiled to SPIR-V)
+
+**Asset Pipeline:**
+- `src/gltf_loader.h` - glTF/glb model loader definitions
+- `src/gltf_loader.cpp` - glTF model loading and parsing implementation
+
+**Utilities:**
+- `src/math_util.h` - Linear algebra utilities (vec3, vec4, mat4)
 - `src/math_util.cpp` - Matrix and vector operations
-- `src/vulkan.h` - Vulkan rendering system definitions
-- `src/vulkan.cpp` - Vulkan rendering implementation
 - `src/window.h` - Window management definitions
 - `src/window.cpp` - Window management implementation
+- `src/log.h` - Debug logging macros
 
 ## Code Style Requirements
 
@@ -156,6 +201,44 @@ struct Enemy* enemy_data = GetEnemy(&rami->entity_manager, enemy);
 DeleteEntity(&rami->entity_manager, player);
 ```
 
+### Rendering System
+
+The Vulkan rendering system supports instanced rendering with materials and textures:
+
+**Key Structures:**
+- `VulkanContext` - Main rendering context with device, swapchain, and pipelines
+- `Mesh` - GPU vertex/index buffers with material assignment
+- `Texture` - GPU image resources with samplers
+- `PBRMaterial` - Physically-based rendering materials with texture references
+- `InstanceData` - Per-instance transform and material data (96 bytes aligned)
+
+**Capacity Limits:**
+- Meshes: 256 max (`MAX_MESHES`)
+- Textures: 256 max (`MAX_TEXTURES`)
+- Materials: 128 max (`MAX_MATERIALS`)
+- Instances per frame: 10,000 max (`MAX_INSTANCES`)
+
+**Rendering Features:**
+- Instanced rendering for efficient multi-object drawing
+- PBR material workflow (base color, metallic/roughness, normal maps)
+- Descriptor sets for material binding
+- Depth buffering for 3D rendering
+- Camera-based view/projection matrices
+
+**Asset Loading:**
+```c
+// Load glTF model
+struct GLTFModel model;
+if (LoadGLTF("path/to/model.gltf", &model)) {
+    // Model meshes, materials, and textures are now in VulkanContext
+    // Use model.mesh_indices[] to reference loaded meshes
+}
+
+// Cleanup when done
+DestroyGLTFModel(&model);
+FreeGLTFModel(&model);
+```
+
 ### Game Loop Integration
 
 The main loop automatically calls:
@@ -166,8 +249,13 @@ The main loop automatically calls:
 
 ## Dependencies
 
-- **GLFW** (installed via Homebrew): Used for windowing and input
-- **Vulkan**: Modern graphics API for high-performance rendering
-- **glslc** (part of Vulkan SDK): For compiling GLSL shaders to SPIR-V
+- **GLFW** (installed via Homebrew): Cross-platform windowing and input handling
+- **Vulkan SDK**: Modern graphics API for high-performance 3D rendering
+  - Includes validation layers for debugging
+  - Provides `glslc` shader compiler for SPIR-V compilation
+- **CMake**: Cross-platform build system for macOS, Linux, and Windows
 
-The project uses **Vulkan** for modern graphics rendering with proper SPIR-V shader compilation.
+**Optional:**
+- **tinygltf** or **cgltf**: For glTF/glb model loading (if using asset pipeline)
+
+The project uses **Vulkan** for production-ready 3D rendering with instanced drawing, PBR materials, and texture support.

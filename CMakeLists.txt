@@ -13,7 +13,7 @@ option(DEBUG_SYSTEM "Enable system debug logging" OFF)
 set(SOURCES
     src/main.cpp
     src/rami.cpp
-    src/game.c
+    src/game.cpp
     src/window.cpp
     src/vulkan.cpp
     src/entity.cpp

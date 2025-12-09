@@ -48,6 +48,7 @@ void GameInit();
 void GameUpdate();
 void GameRender();
 void GameInput();
+void GameCleanup();
 
 #ifdef __cplusplus
 }

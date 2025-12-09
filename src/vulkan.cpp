@@ -1438,6 +1438,12 @@ static void collect_entity_instance(struct EntityManager* em, struct EntityHandl
     mat4 model;
     Mat4Identity(model);
     Mat4Translate(model, pos->x, pos->y, pos->z);
+
+    // Rotate 180 degrees around Z axis to flip glTF models right-side up
+    if (render->mesh_index >= 0) {
+        Mat4RotateZ(model, 3.14159f);  // π radians = 180 degrees
+    }
+
     Mat4Scale(model, render->size, render->size, render->size);
 
     // Entity color
@@ -1499,27 +1505,46 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
     // If we have instances to render
     uint32_t instance_count = GetInstanceCount();
     if (instance_count > 0) {
-        // Bind default cube vertex and index buffers
-        VkBuffer vertex_buffers[] = {vk_ctx->vertex_buffer};
-        VkDeviceSize vertex_offsets[] = {0};
-        vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
-        
-        // Bind instance buffer
+        // Bind instance buffer (shared by all draw calls)
         VkBuffer instance_buffers[] = {vk_ctx->instance_buffer};
         VkDeviceSize instance_offsets[] = {0};
         vkCmdBindVertexBuffers(command_buffer, 1, 1, instance_buffers, instance_offsets);
-        
-        // Bind index buffer
-        vkCmdBindIndexBuffer(command_buffer, vk_ctx->index_buffer, 0, VK_INDEX_TYPE_UINT32);
 
-        // Bind default white texture descriptor set (for entities without materials)
-        // For now, we use a simple approach: all instances share the same material
-        // A more sophisticated approach would batch by material and bind different descriptor sets
-        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                vk_ctx->pipeline_layout, 0, 1, &vk_ctx->default_descriptor_set, 0, NULL);
+        // Simple batching: render all entities with each loaded mesh
+        // First, render entities using loaded meshes
+        for (uint32_t mesh_idx = 0; mesh_idx < vk_ctx->mesh_count; mesh_idx++) {
+            struct Mesh* mesh = &vk_ctx->meshes[mesh_idx];
+            if (!mesh->vertex_buffer || !mesh->index_buffer) continue;
 
-        // Draw all instances at once (simple approach - all use default cube mesh)
-        vkCmdDrawIndexed(command_buffer, vk_ctx->index_count, instance_count, 0, 0, 0);
+            // Bind this mesh's vertex and index buffers
+            VkBuffer vertex_buffers[] = {mesh->vertex_buffer};
+            VkDeviceSize vertex_offsets[] = {0};
+            vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
+            vkCmdBindIndexBuffer(command_buffer, mesh->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+
+            // Bind material descriptor set
+            if (mesh->material_index >= 0 && mesh->material_index < (int32_t)vk_ctx->material_count) {
+                struct PBRMaterial* material = &vk_ctx->materials[mesh->material_index];
+                if (material->descriptor_set) {
+                    vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                          vk_ctx->pipeline_layout, 0, 1, &material->descriptor_set, 0, NULL);
+                }
+            }
+
+            // Draw all instances with this mesh (for now, draw all - proper batching would filter by mesh_index)
+            vkCmdDrawIndexed(command_buffer, mesh->index_count, instance_count, 0, 0, 0);
+        }
+
+        // Also render default cube for entities with mesh_index = -1
+        if (vk_ctx->vertex_buffer && vk_ctx->index_buffer) {
+            VkBuffer vertex_buffers[] = {vk_ctx->vertex_buffer};
+            VkDeviceSize vertex_offsets[] = {0};
+            vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
+            vkCmdBindIndexBuffer(command_buffer, vk_ctx->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    vk_ctx->pipeline_layout, 0, 1, &vk_ctx->default_descriptor_set, 0, NULL);
+            vkCmdDrawIndexed(command_buffer, vk_ctx->index_count, instance_count, 0, 0, 0);
+        }
     }
 
     vkCmdEndRenderPass(command_buffer);
