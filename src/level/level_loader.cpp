@@ -1,0 +1,330 @@
+#include "level_data.h"
+#include "../log.h"
+#include "../../external/cjson/cJSON.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Helper to read file contents
+static char* ReadFileContents(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (!file) {
+        LOG_ERROR("Failed to open file: %s\n", path);
+        return NULL;
+    }
+    
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    
+    char* buffer = (char*)malloc(size + 1);
+    if (!buffer) {
+        fclose(file);
+        return NULL;
+    }
+    
+    size_t read = fread(buffer, 1, size, file);
+    buffer[read] = '\0';
+    fclose(file);
+    
+    return buffer;
+}
+
+// Helper to parse role from string
+static enum EntityRole ParseRole(const char* role_str) {
+    if (strcmp(role_str, "scene") == 0) return Role_Scene;
+    if (strcmp(role_str, "prop") == 0) return Role_Prop;
+    if (strcmp(role_str, "character") == 0) return Role_Character;
+    if (strcmp(role_str, "system") == 0) return Role_System;
+    return Role_Prop;  // Default
+}
+
+// Helper to parse camera mode
+static enum CameraMode ParseCameraMode(const char* mode_str) {
+    if (strcmp(mode_str, "free") == 0) return CameraMode_Free;
+    if (strcmp(mode_str, "orbital") == 0) return CameraMode_Orbital;
+    if (strcmp(mode_str, "follow") == 0) return CameraMode_Follow;
+    if (strcmp(mode_str, "fixed") == 0) return CameraMode_Fixed;
+    return CameraMode_Free;
+}
+
+// Helper to parse collider type
+static enum ColliderType ParseColliderType(const char* type_str) {
+    if (strcmp(type_str, "box") == 0) return Collider_Box;
+    if (strcmp(type_str, "sphere") == 0) return Collider_Sphere;
+    if (strcmp(type_str, "capsule") == 0) return Collider_Capsule;
+    return Collider_Box;
+}
+
+// Parse vec3 from JSON array
+static void ParseVec3(cJSON* arr, float* out) {
+    if (!arr || !cJSON_IsArray(arr)) return;
+    
+    cJSON* x = cJSON_GetArrayItem(arr, 0);
+    cJSON* y = cJSON_GetArrayItem(arr, 1);
+    cJSON* z = cJSON_GetArrayItem(arr, 2);
+    
+    if (x && cJSON_IsNumber(x)) out[0] = (float)x->valuedouble;
+    if (y && cJSON_IsNumber(y)) out[1] = (float)y->valuedouble;
+    if (z && cJSON_IsNumber(z)) out[2] = (float)z->valuedouble;
+}
+
+// Parse vec4 from JSON array
+static void ParseVec4(cJSON* arr, float* out) {
+    if (!arr || !cJSON_IsArray(arr)) return;
+    
+    ParseVec3(arr, out);
+    cJSON* w = cJSON_GetArrayItem(arr, 3);
+    if (w && cJSON_IsNumber(w)) out[3] = (float)w->valuedouble;
+}
+
+// Parse transform component
+static void ParseTransformComponent(cJSON* json, struct TransformComponent* comp) {
+    if (!json || !comp) return;
+    
+    cJSON* pos = cJSON_GetObjectItem(json, "position");
+    cJSON* rot = cJSON_GetObjectItem(json, "rotation");
+    cJSON* scale = cJSON_GetObjectItem(json, "scale");
+    
+    if (pos) ParseVec3(pos, comp->position);
+    if (rot) ParseVec3(rot, comp->rotation);
+    if (scale) ParseVec3(scale, comp->scale);
+}
+
+// Parse render component
+static void ParseRenderComponent(cJSON* json, struct LERenderComponent* comp) {
+    if (!json || !comp) return;
+    
+    cJSON* model = cJSON_GetObjectItem(json, "model");
+    cJSON* color = cJSON_GetObjectItem(json, "color");
+    cJSON* visible = cJSON_GetObjectItem(json, "visible");
+    
+    if (model && cJSON_IsString(model)) {
+        strncpy(comp->model_path, model->valuestring, sizeof(comp->model_path) - 1);
+    }
+    if (color) ParseVec4(color, comp->color);
+    if (visible && cJSON_IsBool(visible)) comp->visible = cJSON_IsTrue(visible);
+}
+
+// Parse collider component
+static void ParseColliderComponent(cJSON* json, struct ColliderComponent* comp) {
+    if (!json || !comp) return;
+    
+    cJSON* type = cJSON_GetObjectItem(json, "type");
+    cJSON* is_trigger = cJSON_GetObjectItem(json, "is_trigger");
+    cJSON* offset = cJSON_GetObjectItem(json, "offset");
+    
+    if (type && cJSON_IsString(type)) {
+        comp->type = ParseColliderType(type->valuestring);
+    }
+    if (is_trigger && cJSON_IsBool(is_trigger)) {
+        comp->is_trigger = cJSON_IsTrue(is_trigger);
+    }
+    if (offset) ParseVec3(offset, comp->offset);
+    
+    // Parse shape-specific data
+    switch (comp->type) {
+        case Collider_Box: {
+            cJSON* he = cJSON_GetObjectItem(json, "half_extents");
+            if (he) ParseVec3(he, comp->shape.box.half_extents);
+            break;
+        }
+        case Collider_Sphere: {
+            cJSON* r = cJSON_GetObjectItem(json, "radius");
+            if (r && cJSON_IsNumber(r)) comp->shape.sphere.radius = (float)r->valuedouble;
+            break;
+        }
+        case Collider_Capsule: {
+            cJSON* r = cJSON_GetObjectItem(json, "radius");
+            cJSON* h = cJSON_GetObjectItem(json, "height");
+            if (r && cJSON_IsNumber(r)) comp->shape.capsule.radius = (float)r->valuedouble;
+            if (h && cJSON_IsNumber(h)) comp->shape.capsule.height = (float)h->valuedouble;
+            break;
+        }
+    }
+}
+
+// Parse camera component
+static void ParseCameraComponent(cJSON* json, struct CameraComponent* comp) {
+    if (!json || !comp) return;
+    
+    cJSON* type = cJSON_GetObjectItem(json, "type");
+    cJSON* fov = cJSON_GetObjectItem(json, "fov");
+    cJSON* is_active = cJSON_GetObjectItem(json, "is_active");
+    
+    if (type && cJSON_IsString(type)) {
+        comp->mode = ParseCameraMode(type->valuestring);
+    }
+    if (fov && cJSON_IsNumber(fov)) comp->fov = (float)fov->valuedouble;
+    if (is_active && cJSON_IsBool(is_active)) comp->is_active = cJSON_IsTrue(is_active);
+}
+
+// Parse script component
+static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp) {
+    if (!json || !comp) return;
+    
+    cJSON* name = cJSON_GetObjectItem(json, "name");
+    cJSON* params = cJSON_GetObjectItem(json, "params");
+    
+    if (name && cJSON_IsString(name)) {
+        strncpy(comp->script_name, name->valuestring, sizeof(comp->script_name) - 1);
+    }
+    
+    if (params && cJSON_IsArray(params)) {
+        int count = cJSON_GetArraySize(params);
+        if (count > 16) count = 16;
+        comp->param_count = count;
+        for (int i = 0; i < count; i++) {
+            cJSON* item = cJSON_GetArrayItem(params, i);
+            if (item && cJSON_IsNumber(item)) {
+                comp->params[i] = (float)item->valuedouble;
+            }
+        }
+    }
+}
+
+// Parse entity from JSON
+static void ParseEntity(struct LevelData* level, cJSON* json) {
+    if (!level || !json) return;
+    
+    cJSON* name_obj = cJSON_GetObjectItem(json, "name");
+    cJSON* tag_obj = cJSON_GetObjectItem(json, "tag");
+    cJSON* role_obj = cJSON_GetObjectItem(json, "role");
+    cJSON* persistent = cJSON_GetObjectItem(json, "persistent");
+    cJSON* components = cJSON_GetObjectItem(json, "components");
+    
+    const char* name = name_obj && cJSON_IsString(name_obj) ? name_obj->valuestring : NULL;
+    const char* tag = tag_obj && cJSON_IsString(tag_obj) ? tag_obj->valuestring : NULL;
+    enum EntityRole role = role_obj && cJSON_IsString(role_obj) ? ParseRole(role_obj->valuestring) : Role_Prop;
+    
+    // Create entity
+    struct LEEntityHandle handle = CreateLevelEntity(level, role, name);
+    if (!IsValidLEHandle(&level->entity_table, handle)) {
+        LOG_ERROR("Failed to create entity: %s\n", name ? name : "unnamed");
+        return;
+    }
+    
+    // Set tag
+    if (tag && tag[0] != '\0') {
+        SetLEEntityTag(&level->entity_table, handle, tag);
+    }
+    
+    // Set persistent
+    if (persistent && cJSON_IsBool(persistent) && cJSON_IsTrue(persistent)) {
+        SetLEEntityPersistent(&level->entity_table, handle, 1);
+    }
+    
+    // Parse components
+    if (components) {
+        // Transform
+        cJSON* transform = cJSON_GetObjectItem(components, "transform");
+        if (transform) {
+            struct TransformComponent* comp = GetLETransform(&level->entity_table, &level->components, handle);
+            if (comp) ParseTransformComponent(transform, comp);
+        }
+        
+        // Render
+        cJSON* render = cJSON_GetObjectItem(components, "render");
+        if (render) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_Render);
+            struct LERenderComponent* comp = GetLERender(&level->entity_table, &level->components, handle);
+            if (comp) ParseRenderComponent(render, comp);
+        }
+        
+        // Collider
+        cJSON* collider = cJSON_GetObjectItem(components, "collider");
+        if (collider) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_Collider);
+            struct ColliderComponent* comp = GetLECollider(&level->entity_table, &level->components, handle);
+            if (comp) ParseColliderComponent(collider, comp);
+        }
+        
+        // Camera
+        cJSON* camera = cJSON_GetObjectItem(components, "camera");
+        if (camera) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_Camera);
+            struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
+            if (comp) ParseCameraComponent(camera, comp);
+        }
+        
+        // Script
+        cJSON* script = cJSON_GetObjectItem(components, "script");
+        if (script) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_Script);
+            struct ScriptComponent* comp = GetLEScript(&level->entity_table, &level->components, handle);
+            if (comp) ParseScriptComponent(script, comp);
+        }
+    }
+    
+    LOG_SYSTEM("Loaded entity: %s (role=%d)\n", name ? name : "unnamed", role);
+}
+
+int LoadLevel(struct LevelData* level, const char* path) {
+    if (!level || !path) return 0;
+    
+    LOG_SYSTEM("Loading level: %s\n", path);
+    
+    // Clear existing level data
+    ClearLevelData(level);
+    InitLevelData(level);
+    
+    // Read file
+    char* content = ReadFileContents(path);
+    if (!content) {
+        LOG_ERROR("Failed to read level file: %s\n", path);
+        return 0;
+    }
+    
+    // Parse JSON
+    cJSON* root = cJSON_Parse(content);
+    free(content);
+    
+    if (!root) {
+        LOG_ERROR("Failed to parse level JSON: %s\n", cJSON_GetErrorPtr());
+        return 0;
+    }
+    
+    // Parse level metadata
+    cJSON* name = cJSON_GetObjectItem(root, "name");
+    cJSON* id = cJSON_GetObjectItem(root, "id");
+    cJSON* version = cJSON_GetObjectItem(root, "version");
+    cJSON* mode = cJSON_GetObjectItem(root, "mode");
+    
+    if (name && cJSON_IsString(name)) {
+        SetLevelName(level, name->valuestring);
+    }
+    if (id && cJSON_IsString(id)) {
+        SetLevelId(level, id->valuestring);
+    }
+    if (version && cJSON_IsNumber(version)) {
+        level->version = version->valueint;
+    }
+    if (mode && cJSON_IsString(mode)) {
+        if (strcmp(mode->valuestring, "2D") == 0) {
+            level->mode = LevelMode_2D;
+        } else {
+            level->mode = LevelMode_3D;
+        }
+    }
+    
+    // Parse entities
+    cJSON* entities = cJSON_GetObjectItem(root, "entities");
+    if (entities && cJSON_IsArray(entities)) {
+        int count = cJSON_GetArraySize(entities);
+        for (int i = 0; i < count; i++) {
+            cJSON* entity = cJSON_GetArrayItem(entities, i);
+            ParseEntity(level, entity);
+        }
+    }
+    
+    cJSON_Delete(root);
+    
+    // Store file path
+    strncpy(level->file_path, path, LEVEL_PATH_LEN - 1);
+    level->file_path[LEVEL_PATH_LEN - 1] = '\0';
+    level->modified = 0;
+    
+    LOG_SYSTEM("Level loaded: %s (%d entities)\n", level->name, GetLEEntityCount(&level->entity_table));
+    
+    return 1;
+}

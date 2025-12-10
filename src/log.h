@@ -13,7 +13,7 @@
 #endif
 
 #ifdef DEBUG_SYSTEM
-    #define LOG_SYSTEM(...) do { printf("[SYSTEM] " __VA_ARGS__); printf("\n"); } while(0)
+    #define LOG_SYSTEM(...) do { printf("[SYSTEM] " __VA_ARGS__); fflush(stdout); } while(0)
 #else
     #define LOG_SYSTEM(...) ((void)0)
 #endif

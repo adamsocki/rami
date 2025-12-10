@@ -1,0 +1,222 @@
+#include "component.h"
+#include "../log.h"
+#include <string.h>
+
+void InitComponentArrays(struct ComponentArrays* arrays) {
+    if (!arrays) return;
+    
+    memset(arrays, 0, sizeof(struct ComponentArrays));
+    
+    // Initialize singleton components
+    arrays->gravity.header.type = Component_Gravity;
+    arrays->gravity.header.category = Category_Physics;
+    arrays->gravity.header.enabled = 1;
+    arrays->gravity.direction[0] = 0.0f;
+    arrays->gravity.direction[1] = -1.0f;
+    arrays->gravity.direction[2] = 0.0f;
+    arrays->gravity.strength = 9.81f;
+    
+    arrays->background.header.type = Component_Background;
+    arrays->background.header.category = Category_Rendering;
+    arrays->background.header.enabled = 1;
+    arrays->background.color[0] = 0.1f;
+    arrays->background.color[1] = 0.1f;
+    arrays->background.color[2] = 0.2f;
+    arrays->background.use_skybox = 0;
+    
+    LOG_SYSTEM("Component arrays initialized\n");
+}
+
+void ClearComponentArrays(struct ComponentArrays* arrays) {
+    if (!arrays) return;
+    
+    arrays->transform_count = 0;
+    arrays->render_count = 0;
+    arrays->script_count = 0;
+    arrays->collider_count = 0;
+    arrays->camera_count = 0;
+    arrays->spawn_point_count = 0;
+    arrays->transition_count = 0;
+    
+    LOG_SYSTEM("Component arrays cleared\n");
+}
+
+void InitTransformComponent(struct TransformComponent* comp) {
+    if (!comp) return;
+    
+    memset(comp, 0, sizeof(struct TransformComponent));
+    comp->header.type = Component_Transform;
+    comp->header.category = Category_Core;
+    comp->header.enabled = 1;
+    
+    comp->position[0] = 0.0f;
+    comp->position[1] = 0.0f;
+    comp->position[2] = 0.0f;
+    
+    comp->rotation[0] = 0.0f;
+    comp->rotation[1] = 0.0f;
+    comp->rotation[2] = 0.0f;
+    
+    comp->scale[0] = 1.0f;
+    comp->scale[1] = 1.0f;
+    comp->scale[2] = 1.0f;
+}
+
+void InitRenderComponent(struct LERenderComponent* comp) {
+    if (!comp) return;
+    
+    memset(comp, 0, sizeof(struct LERenderComponent));
+    comp->header.type = Component_Render;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+    
+    comp->mesh_index = -1;
+    comp->material_index = -1;
+    comp->color[0] = 1.0f;
+    comp->color[1] = 1.0f;
+    comp->color[2] = 1.0f;
+    comp->color[3] = 1.0f;
+    comp->visible = 1;
+    comp->cast_shadows = 1;
+    comp->receive_shadows = 1;
+}
+
+void InitScriptComponent(struct ScriptComponent* comp) {
+    if (!comp) return;
+    
+    memset(comp, 0, sizeof(struct ScriptComponent));
+    comp->header.type = Component_Script;
+    comp->header.category = Category_Logic;
+    comp->header.enabled = 1;
+}
+
+void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type) {
+    if (!comp) return;
+    
+    memset(comp, 0, sizeof(struct ColliderComponent));
+    comp->header.type = Component_Collider;
+    comp->header.category = Category_Physics;
+    comp->header.enabled = 1;
+    
+    comp->type = type;
+    comp->is_trigger = 0;
+    
+    switch (type) {
+        case Collider_Box:
+            comp->shape.box.half_extents[0] = 0.5f;
+            comp->shape.box.half_extents[1] = 0.5f;
+            comp->shape.box.half_extents[2] = 0.5f;
+            break;
+        case Collider_Sphere:
+            comp->shape.sphere.radius = 0.5f;
+            break;
+        case Collider_Capsule:
+            comp->shape.capsule.radius = 0.5f;
+            comp->shape.capsule.height = 2.0f;
+            break;
+    }
+}
+
+void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode) {
+    if (!comp) return;
+    
+    memset(comp, 0, sizeof(struct CameraComponent));
+    comp->header.type = Component_Camera;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+    
+    comp->mode = mode;
+    comp->fov = 60.0f;
+    comp->near_plane = 0.1f;
+    comp->far_plane = 1000.0f;
+    comp->is_active = 0;
+    
+    switch (mode) {
+        case CameraMode_Free:
+            comp->mode_data.free.movement_speed = 5.0f;
+            comp->mode_data.free.mouse_sensitivity = 0.1f;
+            break;
+        case CameraMode_Orbital:
+            comp->mode_data.orbital.distance = 10.0f;
+            comp->mode_data.orbital.min_distance = 2.0f;
+            comp->mode_data.orbital.max_distance = 50.0f;
+            break;
+        case CameraMode_Follow:
+            comp->mode_data.follow.target_entity_id = -1;
+            comp->mode_data.follow.offset[1] = 5.0f;
+            comp->mode_data.follow.offset[2] = 10.0f;
+            comp->mode_data.follow.smoothing = 5.0f;
+            break;
+        case CameraMode_Fixed:
+            break;
+    }
+}
+
+int AllocateTransform(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->transform_count >= MAX_ENTITIES) return -1;
+    
+    int index = arrays->transform_count;
+    InitTransformComponent(&arrays->transforms[index]);
+    arrays->transform_count++;
+    return index;
+}
+
+int AllocateRender(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->render_count >= MAX_ENTITIES) return -1;
+    
+    int index = arrays->render_count;
+    InitRenderComponent(&arrays->renders[index]);
+    arrays->render_count++;
+    return index;
+}
+
+int AllocateScript(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->script_count >= MAX_ENTITIES) return -1;
+    
+    int index = arrays->script_count;
+    InitScriptComponent(&arrays->scripts[index]);
+    arrays->script_count++;
+    return index;
+}
+
+int AllocateCollider(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->collider_count >= MAX_ENTITIES) return -1;
+    
+    int index = arrays->collider_count;
+    InitColliderComponent(&arrays->colliders[index], Collider_Box);
+    arrays->collider_count++;
+    return index;
+}
+
+int AllocateCamera(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->camera_count >= MAX_SCENE_ENTITIES) return -1;
+    
+    int index = arrays->camera_count;
+    InitCameraComponent(&arrays->cameras[index], CameraMode_Free);
+    arrays->camera_count++;
+    return index;
+}
+
+int AllocateSpawnPoint(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->spawn_point_count >= MAX_SCENE_ENTITIES) return -1;
+    
+    int index = arrays->spawn_point_count;
+    memset(&arrays->spawn_points[index], 0, sizeof(struct SpawnPointComponent));
+    arrays->spawn_points[index].header.type = Component_SpawnPoint;
+    arrays->spawn_points[index].header.category = Category_Level;
+    arrays->spawn_points[index].header.enabled = 1;
+    arrays->spawn_point_count++;
+    return index;
+}
+
+int AllocateTransition(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->transition_count >= MAX_SCENE_ENTITIES) return -1;
+    
+    int index = arrays->transition_count;
+    memset(&arrays->transitions[index], 0, sizeof(struct TransitionComponent));
+    arrays->transitions[index].header.type = Component_Transition;
+    arrays->transitions[index].header.category = Category_Level;
+    arrays->transitions[index].header.enabled = 1;
+    arrays->transition_count++;
+    return index;
+}

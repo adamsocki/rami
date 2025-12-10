@@ -1,7 +1,12 @@
 {
   "permissions": {
     "allow": [
-      "Bash(./build_mac.sh:*)"
+      "Bash(./build_mac.sh:*)",
+      "Bash(grep:*)",
+      "Bash(git clone:*)",
+      "Bash(cmake:*)",
+      "Bash(make:*)",
+      "Bash(./rami)"
     ],
     "deny": [],
     "ask": []

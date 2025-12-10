@@ -1,0 +1,252 @@
+#include "camera_system.h"
+#include "../math_util.h"
+#include "../log.h"
+#include <math.h>
+#include <string.h>
+
+// Global camera system state
+struct CameraSystemState g_camera_system;
+
+// Helper to update camera vectors from yaw/pitch
+static void UpdateCameraVectorsFromAngles(float yaw, float pitch, float* front, float* right, float* up) {
+    // Calculate front vector
+    front[0] = cosf(yaw) * cosf(pitch);
+    front[1] = sinf(pitch);
+    front[2] = sinf(yaw) * cosf(pitch);
+    Vec3Normalize(front);
+    
+    // Calculate right vector
+    float world_up[3] = {0.0f, 1.0f, 0.0f};
+    Vec3Cross(front, world_up, right);
+    Vec3Normalize(right);
+    
+    // Calculate up vector
+    Vec3Cross(right, front, up);
+    Vec3Normalize(up);
+}
+
+void RegisterCameraSystem(struct GameManager* gm) {
+    RegisterSystem(gm, "CameraSystem", 40, 
+                   CameraSystemInit, CameraSystemUpdate, CameraSystemCleanup);
+}
+
+void CameraSystemInit(struct GameManager* gm) {
+    (void)gm;
+    
+    memset(&g_camera_system, 0, sizeof(g_camera_system));
+    
+    // Initialize editor camera
+    InitCameraComponent(&g_camera_system.editor_camera, CameraMode_Free);
+    g_camera_system.editor_camera.mode_data.free.movement_speed = 10.0f;
+    g_camera_system.editor_camera.mode_data.free.mouse_sensitivity = 0.002f;
+    
+    InitTransformComponent(&g_camera_system.editor_transform);
+    g_camera_system.editor_transform.position[1] = 5.0f;
+    g_camera_system.editor_transform.position[2] = 10.0f;
+    
+    g_camera_system.use_editor_camera = 1;  // Start with editor camera
+    g_camera_system.yaw = -3.14159f / 2.0f; // Look towards -Z
+    g_camera_system.pitch = 0.0f;
+    g_camera_system.mouse_captured = 0;
+    
+    g_camera_system.active_camera = InvalidLEEntityHandle();
+    g_camera_system.level = NULL;
+    
+    // Initialize view matrix to identity
+    Mat4Identity(g_camera_system.view_matrix);
+    Mat4Identity(g_camera_system.projection_matrix);
+    
+    LOG_SYSTEM("Camera system initialized\n");
+}
+
+void CameraSystemUpdate(struct GameManager* gm, float dt) {
+    (void)gm;
+    (void)dt;
+    
+    float* position;
+    float fov;
+    float near_plane;
+    float far_plane;
+    
+    if (g_camera_system.use_editor_camera) {
+        // Use editor camera
+        position = g_camera_system.editor_transform.position;
+        fov = g_camera_system.editor_camera.fov;
+        near_plane = g_camera_system.editor_camera.near_plane;
+        far_plane = g_camera_system.editor_camera.far_plane;
+    } else if (g_camera_system.level && 
+               IsValidLEHandle(&g_camera_system.level->entity_table, g_camera_system.active_camera)) {
+        // Use level camera
+        struct TransformComponent* transform = GetLETransform(
+            &g_camera_system.level->entity_table,
+            &g_camera_system.level->components,
+            g_camera_system.active_camera
+        );
+        struct CameraComponent* camera = GetLECamera(
+            &g_camera_system.level->entity_table,
+            &g_camera_system.level->components,
+            g_camera_system.active_camera
+        );
+        
+        if (transform && camera) {
+            position = transform->position;
+            fov = camera->fov;
+            near_plane = camera->near_plane;
+            far_plane = camera->far_plane;
+            
+            // Use rotation from transform for level cameras
+            g_camera_system.yaw = transform->rotation[1];
+            g_camera_system.pitch = transform->rotation[0];
+        } else {
+            // Fallback to editor camera
+            position = g_camera_system.editor_transform.position;
+            fov = g_camera_system.editor_camera.fov;
+            near_plane = g_camera_system.editor_camera.near_plane;
+            far_plane = g_camera_system.editor_camera.far_plane;
+        }
+    } else {
+        // No valid camera, use editor camera
+        position = g_camera_system.editor_transform.position;
+        fov = g_camera_system.editor_camera.fov;
+        near_plane = g_camera_system.editor_camera.near_plane;
+        far_plane = g_camera_system.editor_camera.far_plane;
+    }
+    
+    // Calculate camera vectors
+    float front[3], right[3], up[3];
+    UpdateCameraVectorsFromAngles(g_camera_system.yaw, g_camera_system.pitch, front, right, up);
+    
+    // Calculate target point
+    float target[3];
+    target[0] = position[0] + front[0];
+    target[1] = position[1] + front[1];
+    target[2] = position[2] + front[2];
+    
+    // Update view matrix
+    vec3 eye = {position[0], position[1], position[2]};
+    vec3 center = {target[0], target[1], target[2]};
+    vec3 up_vec = {up[0], up[1], up[2]};
+    Mat4LookAt(eye, center, up_vec, g_camera_system.view_matrix);
+    
+    // Store projection parameters for later use
+    (void)fov;
+    (void)near_plane;
+    (void)far_plane;
+}
+
+void CameraSystemCleanup(struct GameManager* gm) {
+    (void)gm;
+    LOG_SYSTEM("Camera system cleaned up\n");
+}
+
+void SetActiveLevelCamera(struct LEEntityHandle handle) {
+    g_camera_system.active_camera = handle;
+    LOG_SYSTEM("Active camera set to entity %d\n", handle.id);
+}
+
+void UseEditorCamera(int use_editor) {
+    g_camera_system.use_editor_camera = use_editor;
+    LOG_SYSTEM("Using %s camera\n", use_editor ? "editor" : "level");
+}
+
+void ToggleEditorCamera(void) {
+    UseEditorCamera(!g_camera_system.use_editor_camera);
+}
+
+void MoveEditorCamera(int forward, int backward, int left, int right, int up, int down, float dt) {
+    float speed = g_camera_system.editor_camera.mode_data.free.movement_speed;
+    
+    // Calculate camera vectors
+    float front[3], right_vec[3], up_vec[3];
+    UpdateCameraVectorsFromAngles(g_camera_system.yaw, g_camera_system.pitch, front, right_vec, up_vec);
+    
+    float* pos = g_camera_system.editor_transform.position;
+    float velocity = speed * dt;
+    
+    if (forward) {
+        pos[0] += front[0] * velocity;
+        pos[1] += front[1] * velocity;
+        pos[2] += front[2] * velocity;
+    }
+    if (backward) {
+        pos[0] -= front[0] * velocity;
+        pos[1] -= front[1] * velocity;
+        pos[2] -= front[2] * velocity;
+    }
+    if (left) {
+        pos[0] -= right_vec[0] * velocity;
+        pos[1] -= right_vec[1] * velocity;
+        pos[2] -= right_vec[2] * velocity;
+    }
+    if (right) {
+        pos[0] += right_vec[0] * velocity;
+        pos[1] += right_vec[1] * velocity;
+        pos[2] += right_vec[2] * velocity;
+    }
+    if (up) {
+        pos[1] += velocity;
+    }
+    if (down) {
+        pos[1] -= velocity;
+    }
+}
+
+void RotateEditorCamera(float yaw_offset, float pitch_offset) {
+    float sensitivity = g_camera_system.editor_camera.mode_data.free.mouse_sensitivity;
+    
+    g_camera_system.yaw += yaw_offset * sensitivity;
+    g_camera_system.pitch += pitch_offset * sensitivity;
+    
+    // Clamp pitch to prevent flipping
+    if (g_camera_system.pitch > 1.5f) g_camera_system.pitch = 1.5f;
+    if (g_camera_system.pitch < -1.5f) g_camera_system.pitch = -1.5f;
+}
+
+void GetCameraViewMatrix(float* out_matrix) {
+    if (out_matrix) {
+        memcpy(out_matrix, g_camera_system.view_matrix, sizeof(float) * 16);
+    }
+}
+
+void GetCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
+    if (!out_matrix) return;
+    
+    float fov, near_plane, far_plane;
+    
+    if (g_camera_system.use_editor_camera) {
+        fov = g_camera_system.editor_camera.fov;
+        near_plane = g_camera_system.editor_camera.near_plane;
+        far_plane = g_camera_system.editor_camera.far_plane;
+    } else {
+        fov = 60.0f;
+        near_plane = 0.1f;
+        far_plane = 1000.0f;
+    }
+    
+    float fov_rad = fov * 3.14159f / 180.0f;
+    Mat4Perspective(fov_rad, aspect_ratio, near_plane, far_plane, out_matrix);
+}
+
+void GetCameraPosition(float* out_position) {
+    if (!out_position) return;
+    
+    if (g_camera_system.use_editor_camera) {
+        out_position[0] = g_camera_system.editor_transform.position[0];
+        out_position[1] = g_camera_system.editor_transform.position[1];
+        out_position[2] = g_camera_system.editor_transform.position[2];
+    } else {
+        // TODO: Get from active level camera
+        out_position[0] = 0.0f;
+        out_position[1] = 0.0f;
+        out_position[2] = 0.0f;
+    }
+}
+
+void GetCameraFront(float* out_front) {
+    if (!out_front) return;
+    
+    out_front[0] = cosf(g_camera_system.yaw) * cosf(g_camera_system.pitch);
+    out_front[1] = sinf(g_camera_system.pitch);
+    out_front[2] = sinf(g_camera_system.yaw) * cosf(g_camera_system.pitch);
+    Vec3Normalize(out_front);
+}

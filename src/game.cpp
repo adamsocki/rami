@@ -1,6 +1,7 @@
 #include "rami.h"
 #include "gltf_loader.h"
 #include <math.h>
+#include "../external/imgui/imgui.h"
 
 // glTF model state
 static struct GLTFModel duckModel;
@@ -33,6 +34,14 @@ static void SpawnOrbitingEntity();
 static void ClearAllSpawned();
 
 void GameInit() {
+    // Delegate to current cartridge if one is active
+    struct Cartridge* current = GetCurrentCartridge(&rami->cartridgeManager);
+    if (current && current->init) {
+        current->init();
+        return;
+    }
+
+    // Default behavior (legacy Duck demo)
     if (!entitiesInitialized) {
         LOG_SYSTEM("Initializing game entities...\n");
 
@@ -64,17 +73,42 @@ void GameInit() {
 }
 
 void GameRender() {
+    // Delegate to current cartridge if one is active
+    struct Cartridge* current = GetCurrentCartridge(&rami->cartridgeManager);
+    if (current && current->render) {
+        current->render();
+        return;
+    }
+
+    // Default behavior (legacy Duck demo)
     rami->backgroundColor[0] = 0.1f;
     rami->backgroundColor[1] = 0.5f;
     rami->backgroundColor[2] = 0.2f;
 
     // Initialize entities on first render
     GameInit();
+
+    // Test ImGui window
+    if (rami->imguiInitialized) {
+        ImGui::Begin("Test Window");
+        ImGui::Text("ImGui is working!");
+        ImGui::Text("Spawned Ducks: %d", spawnedCount);
+        ImGui::Text("FPS: %.1f", 1.0 / rami->deltaTime);
+        ImGui::End();
+    }
 }
 
 void GameInput() {
     if (!rami) return;
 
+    // Delegate to current cartridge if one is active
+    struct Cartridge* current = GetCurrentCartridge(&rami->cartridgeManager);
+    if (current && current->input) {
+        current->input();
+        return;
+    }
+
+    // Default behavior (legacy Duck demo)
     // WASD camera movement
     int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
     int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
@@ -101,6 +135,14 @@ void GameInput() {
 }
 
 void GameUpdate() {
+    // Delegate to current cartridge if one is active
+    struct Cartridge* current = GetCurrentCartridge(&rami->cartridgeManager);
+    if (current && current->update) {
+        current->update();
+        return;
+    }
+
+    // Default behavior (legacy Duck demo)
     if (!entitiesInitialized || !modelLoaded) return;
 
     // Update orbital motion for all spawned entities
@@ -202,6 +244,15 @@ static void ClearAllSpawned() {
 
 // Cleanup glTF resources
 void GameCleanup() {
+    // Cleanup current cartridge if one is active
+    if (rami && rami->cartridgeManager.current_cartridge_index != -1) {
+        struct Cartridge* current = GetCurrentCartridge(&rami->cartridgeManager);
+        if (current && current->cleanup) {
+            current->cleanup();
+        }
+    }
+
+    // Default cleanup (legacy Duck demo)
     if (modelLoaded) {
         LOG_SYSTEM("Cleaning up glTF model resources...\n");
         DestroyGLTFModel(&duckModel);

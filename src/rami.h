@@ -9,6 +9,7 @@
 #include "vulkan.h"
 #include "entity.h"
 #include "camera.h"
+#include "cartridge.h"
 
 struct Rami {
     struct Window myWindow;
@@ -31,6 +32,13 @@ struct Rami {
     struct VulkanContext* vulkanContext;
     struct EntityManager entityManager;
     struct Camera camera;
+    struct CartridgeManager cartridgeManager;
+
+    // ImGui integration
+    int imguiInitialized;
+
+    // Window resize handling
+    int framebufferResized;
 };
 
 #ifdef __cplusplus

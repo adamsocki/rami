@@ -1,0 +1,294 @@
+#include "level_data.h"
+#include "../log.h"
+#include "../../external/cjson/cJSON.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Helper to get role string
+static const char* GetRoleString(enum EntityRole role) {
+    switch (role) {
+        case Role_Scene: return "scene";
+        case Role_Prop: return "prop";
+        case Role_Character: return "character";
+        case Role_System: return "system";
+        default: return "prop";
+    }
+}
+
+// Helper to get camera mode string
+static const char* GetCameraModeString(enum CameraMode mode) {
+    switch (mode) {
+        case CameraMode_Free: return "free";
+        case CameraMode_Orbital: return "orbital";
+        case CameraMode_Follow: return "follow";
+        case CameraMode_Fixed: return "fixed";
+        default: return "free";
+    }
+}
+
+// Helper to get collider type string
+static const char* GetColliderTypeString(enum ColliderType type) {
+    switch (type) {
+        case Collider_Box: return "box";
+        case Collider_Sphere: return "sphere";
+        case Collider_Capsule: return "capsule";
+        default: return "box";
+    }
+}
+
+// Create vec3 JSON array
+static cJSON* CreateVec3(float x, float y, float z) {
+    cJSON* arr = cJSON_CreateArray();
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(x));
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(y));
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(z));
+    return arr;
+}
+
+// Create vec4 JSON array
+static cJSON* CreateVec4(float x, float y, float z, float w) {
+    cJSON* arr = cJSON_CreateArray();
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(x));
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(y));
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(z));
+    cJSON_AddItemToArray(arr, cJSON_CreateNumber(w));
+    return arr;
+}
+
+// Serialize transform component
+static cJSON* SerializeTransform(struct TransformComponent* comp) {
+    if (!comp) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddItemToObject(json, "position", CreateVec3(comp->position[0], comp->position[1], comp->position[2]));
+    
+    // Only add rotation if non-zero
+    if (comp->rotation[0] != 0 || comp->rotation[1] != 0 || comp->rotation[2] != 0) {
+        cJSON_AddItemToObject(json, "rotation", CreateVec3(comp->rotation[0], comp->rotation[1], comp->rotation[2]));
+    }
+    
+    // Only add scale if not default (1,1,1)
+    if (comp->scale[0] != 1 || comp->scale[1] != 1 || comp->scale[2] != 1) {
+        cJSON_AddItemToObject(json, "scale", CreateVec3(comp->scale[0], comp->scale[1], comp->scale[2]));
+    }
+    
+    return json;
+}
+
+// Serialize render component
+static cJSON* SerializeRender(struct LERenderComponent* comp) {
+    if (!comp) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    
+    if (comp->model_path[0] != '\0') {
+        cJSON_AddStringToObject(json, "model", comp->model_path);
+    }
+    
+    // Only add color if not white
+    if (comp->color[0] != 1 || comp->color[1] != 1 || comp->color[2] != 1 || comp->color[3] != 1) {
+        cJSON_AddItemToObject(json, "color", CreateVec4(comp->color[0], comp->color[1], comp->color[2], comp->color[3]));
+    }
+    
+    if (!comp->visible) {
+        cJSON_AddBoolToObject(json, "visible", 0);
+    }
+    
+    return json;
+}
+
+// Serialize collider component
+static cJSON* SerializeCollider(struct ColliderComponent* comp) {
+    if (!comp) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "type", GetColliderTypeString(comp->type));
+    
+    if (comp->is_trigger) {
+        cJSON_AddBoolToObject(json, "is_trigger", 1);
+    }
+    
+    if (comp->offset[0] != 0 || comp->offset[1] != 0 || comp->offset[2] != 0) {
+        cJSON_AddItemToObject(json, "offset", CreateVec3(comp->offset[0], comp->offset[1], comp->offset[2]));
+    }
+    
+    switch (comp->type) {
+        case Collider_Box:
+            cJSON_AddItemToObject(json, "half_extents", CreateVec3(
+                comp->shape.box.half_extents[0],
+                comp->shape.box.half_extents[1],
+                comp->shape.box.half_extents[2]
+            ));
+            break;
+        case Collider_Sphere:
+            cJSON_AddNumberToObject(json, "radius", comp->shape.sphere.radius);
+            break;
+        case Collider_Capsule:
+            cJSON_AddNumberToObject(json, "radius", comp->shape.capsule.radius);
+            cJSON_AddNumberToObject(json, "height", comp->shape.capsule.height);
+            break;
+    }
+    
+    return json;
+}
+
+// Serialize camera component
+static cJSON* SerializeCamera(struct CameraComponent* comp) {
+    if (!comp) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "type", GetCameraModeString(comp->mode));
+    cJSON_AddNumberToObject(json, "fov", comp->fov);
+    cJSON_AddBoolToObject(json, "is_active", comp->is_active);
+    
+    return json;
+}
+
+// Serialize script component
+static cJSON* SerializeScript(struct ScriptComponent* comp) {
+    if (!comp) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    
+    if (comp->script_name[0] != '\0') {
+        cJSON_AddStringToObject(json, "name", comp->script_name);
+    }
+    
+    if (comp->param_count > 0) {
+        cJSON* params = cJSON_CreateArray();
+        for (int i = 0; i < comp->param_count; i++) {
+            cJSON_AddItemToArray(params, cJSON_CreateNumber(comp->params[i]));
+        }
+        cJSON_AddItemToObject(json, "params", params);
+    }
+    
+    return json;
+}
+
+// Serialize single entity
+static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, struct LEEntityHandle handle) {
+    if (!level || !entity) return NULL;
+    
+    cJSON* json = cJSON_CreateObject();
+    
+    cJSON_AddStringToObject(json, "name", entity->name);
+    
+    if (entity->tag[0] != '\0') {
+        cJSON_AddStringToObject(json, "tag", entity->tag);
+    }
+    
+    cJSON_AddStringToObject(json, "role", GetRoleString(entity->role));
+    
+    if (entity->persistent) {
+        cJSON_AddBoolToObject(json, "persistent", 1);
+    }
+    
+    // Serialize components
+    cJSON* components = cJSON_CreateObject();
+    
+    // Transform
+    if (entity->component_mask & Component_Transform) {
+        struct TransformComponent* comp = GetLETransform(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "transform", SerializeTransform(comp));
+        }
+    }
+    
+    // Render
+    if (entity->component_mask & Component_Render) {
+        struct LERenderComponent* comp = GetLERender(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "render", SerializeRender(comp));
+        }
+    }
+    
+    // Collider
+    if (entity->component_mask & Component_Collider) {
+        struct ColliderComponent* comp = GetLECollider(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "collider", SerializeCollider(comp));
+        }
+    }
+    
+    // Camera
+    if (entity->component_mask & Component_Camera) {
+        struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "camera", SerializeCamera(comp));
+        }
+    }
+    
+    // Script
+    if (entity->component_mask & Component_Script) {
+        struct ScriptComponent* comp = GetLEScript(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "script", SerializeScript(comp));
+        }
+    }
+    
+    cJSON_AddItemToObject(json, "components", components);
+    
+    return json;
+}
+
+int SaveLevel(struct LevelData* level, const char* path) {
+    if (!level || !path) return 0;
+    
+    LOG_SYSTEM("Saving level: %s\n", path);
+    
+    // Create root object
+    cJSON* root = cJSON_CreateObject();
+    
+    // Add metadata
+    cJSON_AddStringToObject(root, "name", level->name);
+    cJSON_AddStringToObject(root, "id", level->id);
+    cJSON_AddNumberToObject(root, "version", level->version);
+    cJSON_AddStringToObject(root, "mode", level->mode == LevelMode_2D ? "2D" : "3D");
+    
+    // Create entities array
+    cJSON* entities = cJSON_CreateArray();
+    
+    // Iterate all entities and serialize
+    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
+        struct LEEntity* entity = &level->entity_table.entities[i];
+        if (entity->id != 0) {
+            struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
+            cJSON* entity_json = SerializeEntity(level, entity, handle);
+            if (entity_json) {
+                cJSON_AddItemToArray(entities, entity_json);
+            }
+        }
+    }
+    
+    cJSON_AddItemToObject(root, "entities", entities);
+    
+    // Write to file
+    char* json_str = cJSON_Print(root);
+    cJSON_Delete(root);
+    
+    if (!json_str) {
+        LOG_ERROR("Failed to serialize level JSON\n");
+        return 0;
+    }
+    
+    FILE* file = fopen(path, "w");
+    if (!file) {
+        LOG_ERROR("Failed to open file for writing: %s\n", path);
+        free(json_str);
+        return 0;
+    }
+    
+    fputs(json_str, file);
+    fclose(file);
+    free(json_str);
+    
+    // Update level state
+    strncpy(level->file_path, path, LEVEL_PATH_LEN - 1);
+    level->file_path[LEVEL_PATH_LEN - 1] = '\0';
+    level->modified = 0;
+    
+    LOG_SYSTEM("Level saved: %s (%d entities)\n", level->name, GetLEEntityCount(&level->entity_table));
+    
+    return 1;
+}

@@ -1,8 +1,23 @@
 #include "rami.h"
 #include "window.h"
 #include "vulkan.h"
+#include "imgui_integration.h"
+#include "cartridges/duck_cartridge.h"
+#include "cartridges/template_cartridge.h"
+#include "cartridges/cube_garden_cartridge.h"
+#include "cartridges/level_editor_cartridge.h"
 
 struct Rami* rami = NULL;
+
+// Framebuffer resize callback
+static void framebuffer_resize_callback(GLFWwindow* window, int width, int height) {
+    (void)window;  // unused
+    (void)width;   // unused - we'll get fresh dimensions when recreating
+    (void)height;  // unused
+    if (rami) {
+        rami->framebufferResized = 1;
+    }
+}
 
 void InitRami(int width, int height, const char* title)
 {
@@ -32,7 +47,9 @@ void InitRami(int width, int height, const char* title)
     rami->deltaTime = 0.0;
     rami->lastTime = 0.0;
     rami->vulkanContext = NULL;
-    
+    rami->imguiInitialized = 0;
+    rami->framebufferResized = 0;
+
     // Initialize entity manager
     LOG_SYSTEM("Initializing entity manager...\n");
     InitializeEntityManager(&rami->entityManager);
@@ -42,6 +59,11 @@ void InitRami(int width, int height, const char* title)
     LOG_SYSTEM("Initializing camera...\n");
     InitCamera(&rami->camera, CameraType_Free);
     LOG_SYSTEM("Camera initialized\n");
+
+    // Initialize cartridge manager
+    LOG_SYSTEM("Initializing cartridge manager...\n");
+    InitializeCartridgeManager(&rami->cartridgeManager);
+    LOG_SYSTEM("Cartridge manager initialized\n");
 
     if (!glfwInit()) {
         fprintf(stderr, "Failed to initialize GLFW\n");
@@ -63,6 +85,9 @@ void InitRami(int width, int height, const char* title)
     
     glfwGetFramebufferSize(rami->window, &rami->windowWidth, &rami->windowHeight);
     
+    // Register framebuffer resize callback
+    glfwSetFramebufferSizeCallback(rami->window, framebuffer_resize_callback);
+    
     if (!InitVulkan(rami->window, width, height)) {
         fprintf(stderr, "Failed to initialize Vulkan\n");
         glfwDestroyWindow(rami->window);
@@ -71,7 +96,36 @@ void InitRami(int width, int height, const char* title)
         rami = NULL;
         return;
     }
+
+    // Initialize ImGui
+    if (InitImGui(rami->window, GetVulkanContext())) {
+        rami->imguiInitialized = 1;
+    } else {
+        fprintf(stderr, "Failed to initialize ImGui\n");
+    }
+
+    // Register cartridges
+    LOG_SYSTEM("Registering cartridges...\n");
     
+    // Register Level Editor cartridge first (as the default)
+    RegisterCartridge(&rami->cartridgeManager,
+                     "Level Editor",
+                     LevelEditorCartridgeInit,
+                     LevelEditorCartridgeUpdate,
+                     LevelEditorCartridgeRender,
+                     LevelEditorCartridgeInput,
+                     LevelEditorCartridgeCleanup);
+    
+    RegisterDuckCartridge(&rami->cartridgeManager);
+    RegisterTemplateCartridge(&rami->cartridgeManager);
+    RegisterCubeGardenCartridge(&rami->cartridgeManager);
+
+    // Activate first cartridge
+    if (rami->cartridgeManager.cartridge_count > 0) {
+        LOG_SYSTEM("Activating first cartridge...\n");
+        RequestCartridgeSwitch(&rami->cartridgeManager, 0);
+    }
+
     rami->lastTime = glfwGetTime();
 }
 
@@ -107,49 +161,97 @@ void RamiUpdate() {
 
     rami->shouldClose = glfwWindowShouldClose(rami->window);
 
-    // Camera movement with WASD + QE
-    int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
-    int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
-    int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
-    int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-    int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS ||
-             glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
-    int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-               glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
+    // Begin ImGui frame
+    if (rami->imguiInitialized) {
+        BeginImGuiFrame();
 
-    ProcessCameraMovement(&rami->camera, forward, backward, left, right, up, down, (float)rami->deltaTime);
-
-    // Exit on ESC
-    if (glfwGetKey(rami->window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-        glfwSetWindowShouldClose(rami->window, GLFW_TRUE);
+        // Render cartridge UI
+        RenderCartridgeUI(&rami->cartridgeManager);
     }
 
-    // Process input
-    GameInput();
-    
+    // Check if ImGui wants to capture input
+    int imgui_wants_mouse = rami->imguiInitialized ? ImGuiWantCaptureMouse() : 0;
+    int imgui_wants_keyboard = rami->imguiInitialized ? ImGuiWantCaptureKeyboard() : 0;
+
+    // Camera movement with WASD + QE (only if ImGui doesn't want keyboard input)
+    if (!imgui_wants_keyboard) {
+        int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
+        int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
+        int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
+        int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
+        int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS ||
+                 glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
+        int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                   glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
+
+        ProcessCameraMovement(&rami->camera, forward, backward, left, right, up, down, (float)rami->deltaTime);
+
+        // Exit on ESC
+        if (glfwGetKey(rami->window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+            glfwSetWindowShouldClose(rami->window, GLFW_TRUE);
+        }
+    }
+
+    // Process game input (only if ImGui doesn't want input)
+    if (!imgui_wants_mouse && !imgui_wants_keyboard) {
+        GameInput();
+    }
+
+    // Process cartridge switches (before game logic)
+    ProcessCartridgeSwitch(&rami->cartridgeManager);
+
     // Update game logic
     GameUpdate();
-    
+
     // Render game (this also calls GameInit on first run)
     GameRender();
-    
+
+    // End ImGui frame
+    if (rami->imguiInitialized) {
+        EndImGuiFrame();
+    }
+
+    // Handle window resize - update dimensions before drawing
+    if (rami->framebufferResized) {
+        int width = 0, height = 0;
+        glfwGetFramebufferSize(rami->window, &width, &height);
+        
+        // Wait if window is minimized
+        while (width == 0 || height == 0) {
+            glfwGetFramebufferSize(rami->window, &width, &height);
+            glfwWaitEvents();
+        }
+        
+        rami->windowWidth = width;
+        rami->windowHeight = height;
+        rami->framebufferResized = 0;
+        
+        RecreateSwapchain();
+    }
+
     DrawFrame();
-    
+
     glfwPollEvents();
 }
 
 void RamiCleanup() {
     LOG_SYSTEM("Starting cleanup...\n");
-    
+
     if (rami) {
         // Cleanup game resources first
         GameCleanup();
+
+        // Cleanup ImGui (before Vulkan cleanup)
+        if (rami->imguiInitialized) {
+            CleanupImGui();
+            rami->imguiInitialized = 0;
+        }
 
         // Cleanup entity manager
         LOG_SYSTEM("Cleaning up entity manager...\n");
         CleanupEntityManager(&rami->entityManager);
         LOG_SYSTEM("Entity manager cleaned up\n");
-        
+
         if (rami->window) {
             LOG_SYSTEM("Destroying window...\n");
             glfwDestroyWindow(rami->window);
@@ -158,11 +260,11 @@ void RamiCleanup() {
         free(rami);
         rami = NULL;
     }
-    
+
     LOG_SYSTEM("Cleaning up Vulkan...\n");
     CleanupVulkan();
     LOG_SYSTEM("Vulkan cleaned up\n");
-    
+
     LOG_SYSTEM("Terminating GLFW...\n");
     glfwTerminate();
     LOG_SYSTEM("Cleanup complete\n");

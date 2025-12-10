@@ -9,6 +9,61 @@ option(DEBUG_TEST "Enable test debug logging" OFF)
 option(DEBUG_INPUT "Enable input debug logging" OFF)
 option(DEBUG_SYSTEM "Enable system debug logging" OFF)
 
+# ImGui sources
+set(IMGUI_SOURCES
+    external/imgui/imgui.cpp
+    external/imgui/imgui_draw.cpp
+    external/imgui/imgui_tables.cpp
+    external/imgui/imgui_widgets.cpp
+    external/imgui/backends/imgui_impl_glfw.cpp
+    external/imgui/backends/imgui_impl_vulkan.cpp
+)
+
+# cJSON sources
+set(CJSON_SOURCES
+    external/cjson/cJSON.c
+)
+
+# Core level editor sources
+set(CORE_SOURCES
+    src/core/game_manager.cpp
+    src/core/component.cpp
+    src/core/le_entity.cpp
+)
+
+# System sources
+set(SYSTEM_SOURCES
+    src/systems/camera_system.cpp
+    src/systems/script_system.cpp
+)
+
+# Script sources
+set(SCRIPT_SOURCES
+    src/scripts/script_registry.cpp
+    src/scripts/builtin_scripts.cpp
+)
+
+# Editor sources
+set(EDITOR_SOURCES
+    src/editor/editor_state.cpp
+    src/editor/editor_ui.cpp
+)
+
+# Level sources
+set(LEVEL_SOURCES
+    src/level/level_data.cpp
+    src/level/level_loader.cpp
+    src/level/level_saver.cpp
+)
+
+# Cartridge sources
+set(CARTRIDGE_SOURCES
+    src/cartridges/duck_cartridge.cpp
+    src/cartridges/template_cartridge.cpp
+    src/cartridges/cube_garden_cartridge.cpp
+    src/cartridges/level_editor_cartridge.cpp
+)
+
 # Source files
 set(SOURCES
     src/main.cpp
@@ -20,13 +75,29 @@ set(SOURCES
     src/camera.cpp
     src/math_util.cpp
     src/gltf_loader.cpp
+    src/imgui_integration.cpp
+    src/cartridge.cpp
+    ${CORE_SOURCES}
+    ${SYSTEM_SOURCES}
+    ${SCRIPT_SOURCES}
+    ${EDITOR_SOURCES}
+    ${LEVEL_SOURCES}
+    ${CARTRIDGE_SOURCES}
+    ${CJSON_SOURCES}
+    ${IMGUI_SOURCES}
 )
 
 # Create executable
 add_executable(rami ${SOURCES})
 
-# Include external dependencies (cgltf, stb_image)
-target_include_directories(rami PRIVATE ${CMAKE_SOURCE_DIR}/external)
+# Include external dependencies (cgltf, stb_image, imgui, cjson)
+target_include_directories(rami PRIVATE
+    ${CMAKE_SOURCE_DIR}/external
+    ${CMAKE_SOURCE_DIR}/external/imgui
+    ${CMAKE_SOURCE_DIR}/external/imgui/backends
+    ${CMAKE_SOURCE_DIR}/external/cjson
+    ${CMAKE_SOURCE_DIR}/src
+)
 
 # Find GLFW and Vulkan
 find_package(glfw3 REQUIRED)

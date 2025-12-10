@@ -10,6 +10,7 @@
 #include "math_util.h"
 #include "entity.h"
 #include "rami.h"
+#include "imgui_integration.h"
 
 // Cube vertices with position, normal, UV, and color
 // Each face has its own vertices for proper normals
@@ -1042,25 +1043,13 @@ static void create_graphics_pipeline() {
     input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     input_assembly.primitiveRestartEnable = VK_FALSE;
 
-    VkViewport viewport = {};
-    viewport.x = 0.0f;
-    viewport.y = 0.0f;
-    viewport.width = (float)vk_ctx->swapchain_extent.width;
-    viewport.height = (float)vk_ctx->swapchain_extent.height;
-    viewport.minDepth = 0.0f;
-    viewport.maxDepth = 1.0f;
-
-    VkRect2D scissor = {};
-    scissor.offset.x = 0;
-    scissor.offset.y = 0;
-    scissor.extent = vk_ctx->swapchain_extent;
-
+    // Viewport and scissor will be set dynamically
     VkPipelineViewportStateCreateInfo viewport_state = {};
     viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
     viewport_state.viewportCount = 1;
-    viewport_state.pViewports = &viewport;
+    viewport_state.pViewports = NULL;  // Will be set dynamically
     viewport_state.scissorCount = 1;
-    viewport_state.pScissors = &scissor;
+    viewport_state.pScissors = NULL;   // Will be set dynamically
 
     VkPipelineRasterizationStateCreateInfo rasterizer = {};
     rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
@@ -1119,6 +1108,16 @@ static void create_graphics_pipeline() {
     depth_stencil.depthBoundsTestEnable = VK_FALSE;
     depth_stencil.stencilTestEnable = VK_FALSE;
 
+    // Dynamic state for viewport and scissor - allows resize without pipeline recreation
+    VkDynamicState dynamic_states[] = {
+        VK_DYNAMIC_STATE_VIEWPORT,
+        VK_DYNAMIC_STATE_SCISSOR
+    };
+    VkPipelineDynamicStateCreateInfo dynamic_state = {};
+    dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic_state.dynamicStateCount = 2;
+    dynamic_state.pDynamicStates = dynamic_states;
+
     VkGraphicsPipelineCreateInfo pipeline_info = {};
     pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipeline_info.stageCount = 2;
@@ -1130,6 +1129,7 @@ static void create_graphics_pipeline() {
     pipeline_info.pMultisampleState = &multisampling;
     pipeline_info.pDepthStencilState = &depth_stencil;
     pipeline_info.pColorBlendState = &color_blending;
+    pipeline_info.pDynamicState = &dynamic_state;
     pipeline_info.layout = vk_ctx->pipeline_layout;
     pipeline_info.renderPass = vk_ctx->render_pass;
     pipeline_info.subpass = 0;
@@ -1479,6 +1479,22 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
     vkCmdBeginRenderPass(command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_ctx->graphics_pipeline);
 
+    // Set dynamic viewport and scissor
+    VkViewport viewport = {};
+    viewport.x = 0.0f;
+    viewport.y = 0.0f;
+    viewport.width = (float)vk_ctx->swapchain_extent.width;
+    viewport.height = (float)vk_ctx->swapchain_extent.height;
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+
+    VkRect2D scissor = {};
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent = vk_ctx->swapchain_extent;
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
     // Calculate view-projection matrix from camera
     mat4 view, projection, view_proj;
     
@@ -1547,6 +1563,9 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
         }
     }
 
+    // Render ImGui on top of game objects
+    RenderImGuiDrawData(command_buffer);
+
     vkCmdEndRenderPass(command_buffer);
 
     if (vkEndCommandBuffer(command_buffer) != VK_SUCCESS) {
@@ -1561,7 +1580,18 @@ void DrawFrame() {
     vkWaitForFences(vk_ctx->device, 1, &vk_ctx->in_flight_fences[vk_ctx->current_frame], VK_TRUE, UINT64_MAX);
 
     uint32_t image_index;
-    vkAcquireNextImageKHR(vk_ctx->device, vk_ctx->swapchain, UINT64_MAX, vk_ctx->image_available_semaphores[vk_ctx->current_frame], VK_NULL_HANDLE, &image_index);
+    VkResult acquire_result = vkAcquireNextImageKHR(vk_ctx->device, vk_ctx->swapchain, UINT64_MAX, 
+                                                     vk_ctx->image_available_semaphores[vk_ctx->current_frame], 
+                                                     VK_NULL_HANDLE, &image_index);
+
+    if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR) {
+        // Swapchain is out of date - need to recreate
+        rami->framebufferResized = 1;
+        return;
+    } else if (acquire_result != VK_SUCCESS && acquire_result != VK_SUBOPTIMAL_KHR) {
+        fprintf(stderr, "Failed to acquire swap chain image\n");
+        return;
+    }
 
     vkResetFences(vk_ctx->device, 1, &vk_ctx->in_flight_fences[vk_ctx->current_frame]);
 
@@ -1599,13 +1629,331 @@ void DrawFrame() {
     present_info.pSwapchains = swapchains;
     present_info.pImageIndices = &image_index;
 
-    vkQueuePresentKHR(vk_ctx->present_queue, &present_info);
+    VkResult present_result = vkQueuePresentKHR(vk_ctx->present_queue, &present_info);
+
+    if (present_result == VK_ERROR_OUT_OF_DATE_KHR || present_result == VK_SUBOPTIMAL_KHR) {
+        // Swapchain needs to be recreated
+        rami->framebufferResized = 1;
+    } else if (present_result != VK_SUCCESS) {
+        fprintf(stderr, "Failed to present swap chain image\n");
+    }
 
     vk_ctx->current_frame = (vk_ctx->current_frame + 1) % MAX_FRAMES_IN_FLIGHT;
 }
 
 void RecreateSwapchain() {
     if (!vk_ctx) return;
+    
+    // Get new dimensions from rami
+    int width = rami->windowWidth;
+    int height = rami->windowHeight;
+    
+    // Handle minimized window
+    if (width == 0 || height == 0) {
+        return;
+    }
+    
+    // Wait for device to finish any ongoing operations
+    vkDeviceWaitIdle(vk_ctx->device);
+    
+    LOG_SYSTEM("Recreating swapchain for new size: %dx%d\n", width, height);
+    
+    // Cleanup old swapchain resources
+    // Cleanup framebuffers
+    if (vk_ctx->swapchain_framebuffers) {
+        uint32_t swapchain_image_count = 0;
+        vkGetSwapchainImagesKHR(vk_ctx->device, vk_ctx->swapchain, &swapchain_image_count, NULL);
+        for (uint32_t i = 0; i < swapchain_image_count; i++) {
+            if (vk_ctx->swapchain_framebuffers[i] != VK_NULL_HANDLE) {
+                vkDestroyFramebuffer(vk_ctx->device, vk_ctx->swapchain_framebuffers[i], NULL);
+            }
+        }
+        free(vk_ctx->swapchain_framebuffers);
+        vk_ctx->swapchain_framebuffers = NULL;
+    }
+    
+    // Cleanup depth resources
+    if (vk_ctx->depth_image_view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, vk_ctx->depth_image_view, NULL);
+        vk_ctx->depth_image_view = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->depth_image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, vk_ctx->depth_image, NULL);
+        vk_ctx->depth_image = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->depth_image_memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, vk_ctx->depth_image_memory, NULL);
+        vk_ctx->depth_image_memory = VK_NULL_HANDLE;
+    }
+    
+    // Cleanup image views
+    if (vk_ctx->swapchain_image_views) {
+        uint32_t swapchain_image_count = 0;
+        vkGetSwapchainImagesKHR(vk_ctx->device, vk_ctx->swapchain, &swapchain_image_count, NULL);
+        for (uint32_t i = 0; i < swapchain_image_count; i++) {
+            if (vk_ctx->swapchain_image_views[i] != VK_NULL_HANDLE) {
+                vkDestroyImageView(vk_ctx->device, vk_ctx->swapchain_image_views[i], NULL);
+            }
+        }
+        free(vk_ctx->swapchain_image_views);
+        vk_ctx->swapchain_image_views = NULL;
+    }
+    
+    // Free swapchain images array (images are owned by swapchain)
+    if (vk_ctx->swapchain_images) {
+        free(vk_ctx->swapchain_images);
+        vk_ctx->swapchain_images = NULL;
+    }
+    
+    // Cleanup old swapchain
+    VkSwapchainKHR old_swapchain = vk_ctx->swapchain;
+    vk_ctx->swapchain = VK_NULL_HANDLE;
+    
+    // Recreate swapchain
+    VkSurfaceCapabilitiesKHR capabilities;
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vk_ctx->physical_device, vk_ctx->surface, &capabilities);
+
+    uint32_t format_count;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(vk_ctx->physical_device, vk_ctx->surface, &format_count, NULL);
+    VkSurfaceFormatKHR* formats = (VkSurfaceFormatKHR*)malloc(format_count * sizeof(VkSurfaceFormatKHR));
+    vkGetPhysicalDeviceSurfaceFormatsKHR(vk_ctx->physical_device, vk_ctx->surface, &format_count, formats);
+
+    uint32_t present_mode_count;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(vk_ctx->physical_device, vk_ctx->surface, &present_mode_count, NULL);
+    VkPresentModeKHR* present_modes = (VkPresentModeKHR*)malloc(present_mode_count * sizeof(VkPresentModeKHR));
+    vkGetPhysicalDeviceSurfacePresentModesKHR(vk_ctx->physical_device, vk_ctx->surface, &present_mode_count, present_modes);
+
+    // Choose surface format
+    VkSurfaceFormatKHR surface_format = formats[0];
+    for (uint32_t i = 0; i < format_count; i++) {
+        if (formats[i].format == VK_FORMAT_B8G8R8A8_SRGB && 
+            formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            surface_format = formats[i];
+            break;
+        }
+    }
+
+    // Choose present mode
+    VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
+    for (uint32_t i = 0; i < present_mode_count; i++) {
+        if (present_modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+            present_mode = present_modes[i];
+            break;
+        }
+    }
+
+    // Choose extent
+    VkExtent2D extent;
+    if (capabilities.currentExtent.width != UINT32_MAX) {
+        extent = capabilities.currentExtent;
+    } else {
+        extent.width = (uint32_t)width;
+        extent.height = (uint32_t)height;
+        if (extent.width < capabilities.minImageExtent.width) extent.width = capabilities.minImageExtent.width;
+        if (extent.width > capabilities.maxImageExtent.width) extent.width = capabilities.maxImageExtent.width;
+        if (extent.height < capabilities.minImageExtent.height) extent.height = capabilities.minImageExtent.height;
+        if (extent.height > capabilities.maxImageExtent.height) extent.height = capabilities.maxImageExtent.height;
+    }
+
+    uint32_t image_count = capabilities.minImageCount + 1;
+    if (capabilities.maxImageCount > 0 && image_count > capabilities.maxImageCount) {
+        image_count = capabilities.maxImageCount;
+    }
+
+    VkSwapchainCreateInfoKHR create_info = {};
+    create_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+    create_info.surface = vk_ctx->surface;
+    create_info.minImageCount = image_count;
+    create_info.imageFormat = surface_format.format;
+    create_info.imageColorSpace = surface_format.colorSpace;
+    create_info.imageExtent = extent;
+    create_info.imageArrayLayers = 1;
+    create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+    // Find queue families
+    uint32_t queue_family_count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(vk_ctx->physical_device, &queue_family_count, NULL);
+    VkQueueFamilyProperties* queue_families = (VkQueueFamilyProperties*)malloc(queue_family_count * sizeof(VkQueueFamilyProperties));
+    vkGetPhysicalDeviceQueueFamilyProperties(vk_ctx->physical_device, &queue_family_count, queue_families);
+    
+    uint32_t graphics_family = UINT32_MAX;
+    uint32_t present_family = UINT32_MAX;
+    for (uint32_t i = 0; i < queue_family_count; i++) {
+        if (queue_families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+            graphics_family = i;
+        }
+        VkBool32 present_support = 0;
+        vkGetPhysicalDeviceSurfaceSupportKHR(vk_ctx->physical_device, i, vk_ctx->surface, &present_support);
+        if (present_support) {
+            present_family = i;
+        }
+        if (graphics_family != UINT32_MAX && present_family != UINT32_MAX) break;
+    }
+    free(queue_families);
+
+    uint32_t queue_family_indices[] = {graphics_family, present_family};
+
+    if (graphics_family != present_family) {
+        create_info.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
+        create_info.queueFamilyIndexCount = 2;
+        create_info.pQueueFamilyIndices = queue_family_indices;
+    } else {
+        create_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    }
+
+    create_info.preTransform = capabilities.currentTransform;
+    create_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    create_info.presentMode = present_mode;
+    create_info.clipped = VK_TRUE;
+    create_info.oldSwapchain = old_swapchain;
+
+    if (vkCreateSwapchainKHR(vk_ctx->device, &create_info, NULL, &vk_ctx->swapchain) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to recreate swap chain\n");
+        free(formats);
+        free(present_modes);
+        return;
+    }
+
+    // Destroy old swapchain after new one is created
+    if (old_swapchain != VK_NULL_HANDLE) {
+        vkDestroySwapchainKHR(vk_ctx->device, old_swapchain, NULL);
+    }
+
+    // Get swapchain images
+    vkGetSwapchainImagesKHR(vk_ctx->device, vk_ctx->swapchain, &image_count, NULL);
+    vk_ctx->swapchain_images = (VkImage*)malloc(image_count * sizeof(VkImage));
+    vkGetSwapchainImagesKHR(vk_ctx->device, vk_ctx->swapchain, &image_count, vk_ctx->swapchain_images);
+
+    vk_ctx->swapchain_image_format = surface_format.format;
+    vk_ctx->swapchain_extent = extent;
+
+    free(formats);
+    free(present_modes);
+
+    // Recreate image views
+    vk_ctx->swapchain_image_views = (VkImageView*)malloc(image_count * sizeof(VkImageView));
+    for (uint32_t i = 0; i < image_count; i++) {
+        VkImageViewCreateInfo view_info = {};
+        view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view_info.image = vk_ctx->swapchain_images[i];
+        view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view_info.format = vk_ctx->swapchain_image_format;
+        view_info.components.r = VK_COMPONENT_SWIZZLE_IDENTITY;
+        view_info.components.g = VK_COMPONENT_SWIZZLE_IDENTITY;
+        view_info.components.b = VK_COMPONENT_SWIZZLE_IDENTITY;
+        view_info.components.a = VK_COMPONENT_SWIZZLE_IDENTITY;
+        view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        view_info.subresourceRange.baseMipLevel = 0;
+        view_info.subresourceRange.levelCount = 1;
+        view_info.subresourceRange.baseArrayLayer = 0;
+        view_info.subresourceRange.layerCount = 1;
+
+        if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &vk_ctx->swapchain_image_views[i]) != VK_SUCCESS) {
+            fprintf(stderr, "Failed to recreate image views\n");
+            return;
+        }
+    }
+
+    // Recreate depth resources
+    VkFormat depth_formats[] = {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT};
+    VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
+    for (int i = 0; i < 3; i++) {
+        VkFormatProperties props;
+        vkGetPhysicalDeviceFormatProperties(vk_ctx->physical_device, depth_formats[i], &props);
+        if (props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
+            depth_format = depth_formats[i];
+            break;
+        }
+    }
+
+    // Create depth image
+    VkImageCreateInfo depth_image_info = {};
+    depth_image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    depth_image_info.imageType = VK_IMAGE_TYPE_2D;
+    depth_image_info.extent.width = vk_ctx->swapchain_extent.width;
+    depth_image_info.extent.height = vk_ctx->swapchain_extent.height;
+    depth_image_info.extent.depth = 1;
+    depth_image_info.mipLevels = 1;
+    depth_image_info.arrayLayers = 1;
+    depth_image_info.format = depth_format;
+    depth_image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    depth_image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depth_image_info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    depth_image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth_image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateImage(vk_ctx->device, &depth_image_info, NULL, &vk_ctx->depth_image) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to recreate depth image\n");
+        return;
+    }
+
+    VkMemoryRequirements mem_requirements;
+    vkGetImageMemoryRequirements(vk_ctx->device, vk_ctx->depth_image, &mem_requirements);
+
+    VkPhysicalDeviceMemoryProperties mem_properties;
+    vkGetPhysicalDeviceMemoryProperties(vk_ctx->physical_device, &mem_properties);
+    uint32_t memory_type_index = UINT32_MAX;
+    for (uint32_t i = 0; i < mem_properties.memoryTypeCount; i++) {
+        if ((mem_requirements.memoryTypeBits & (1 << i)) && 
+            (mem_properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+            memory_type_index = i;
+            break;
+        }
+    }
+
+    VkMemoryAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = memory_type_index;
+
+    if (vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &vk_ctx->depth_image_memory) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate depth image memory\n");
+        return;
+    }
+
+    vkBindImageMemory(vk_ctx->device, vk_ctx->depth_image, vk_ctx->depth_image_memory, 0);
+
+    // Create depth image view
+    VkImageViewCreateInfo depth_view_info = {};
+    depth_view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    depth_view_info.image = vk_ctx->depth_image;
+    depth_view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    depth_view_info.format = depth_format;
+    depth_view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    depth_view_info.subresourceRange.baseMipLevel = 0;
+    depth_view_info.subresourceRange.levelCount = 1;
+    depth_view_info.subresourceRange.baseArrayLayer = 0;
+    depth_view_info.subresourceRange.layerCount = 1;
+
+    if (vkCreateImageView(vk_ctx->device, &depth_view_info, NULL, &vk_ctx->depth_image_view) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to recreate depth image view\n");
+        return;
+    }
+
+    // Recreate framebuffers
+    vk_ctx->swapchain_framebuffers = (VkFramebuffer*)malloc(image_count * sizeof(VkFramebuffer));
+    for (uint32_t i = 0; i < image_count; i++) {
+        VkImageView attachments[] = {
+            vk_ctx->swapchain_image_views[i],
+            vk_ctx->depth_image_view
+        };
+
+        VkFramebufferCreateInfo framebuffer_info = {};
+        framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        framebuffer_info.renderPass = vk_ctx->render_pass;
+        framebuffer_info.attachmentCount = 2;
+        framebuffer_info.pAttachments = attachments;
+        framebuffer_info.width = vk_ctx->swapchain_extent.width;
+        framebuffer_info.height = vk_ctx->swapchain_extent.height;
+        framebuffer_info.layers = 1;
+
+        if (vkCreateFramebuffer(vk_ctx->device, &framebuffer_info, NULL, &vk_ctx->swapchain_framebuffers[i]) != VK_SUCCESS) {
+            fprintf(stderr, "Failed to recreate framebuffer\n");
+            return;
+        }
+    }
+
+    LOG_SYSTEM("Swapchain recreated successfully: %ux%u\n", vk_ctx->swapchain_extent.width, vk_ctx->swapchain_extent.height);
 }
 
 static uint32_t find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags properties) {
