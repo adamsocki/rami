@@ -423,6 +423,24 @@ struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct Componen
     return &arrays->cameras[index];
 }
 
+struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+    
+    int index = entity->component_indices[GetComponentIndex(Component_SpawnPoint)];
+    if (index < 0 || index >= arrays->spawn_point_count) return NULL;
+    return &arrays->spawn_points[index];
+}
+
+struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+    
+    int index = entity->component_indices[GetComponentIndex(Component_Transition)];
+    if (index < 0 || index >= arrays->transition_count) return NULL;
+    return &arrays->transitions[index];
+}
+
 void IterateLEEntities(struct LEEntityTable* table, LEEntityIterFunc callback, void* user_data) {
     if (!table || !callback) return;
     
@@ -485,4 +503,18 @@ struct LEEntityHandle InvalidLEEntityHandle(void) {
 
 int CompareLEEntityHandles(struct LEEntityHandle a, struct LEEntityHandle b) {
     return (a.id == b.id && a.generation == b.generation);
+}
+
+struct LEEntityHandle GetLEEntityHandleById(struct LEEntityTable* table, int id) {
+    if (!table || id == 0) return InvalidLEEntityHandle();
+    
+    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
+        if (table->entities[i].id == id) {
+            return MakeLEEntityHandle(
+                table->entities[i].id,
+                table->entities[i].generation
+            );
+        }
+    }
+    return InvalidLEEntityHandle();
 }

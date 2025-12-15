@@ -114,6 +114,17 @@ void SetGridSize(float size);
 
 // Entity operations
 struct LEEntityHandle EditorCreateEntity(enum EntityRole role, const char* name);
+struct LEEntityHandle EditorCreatePropEntity(const char* name, const char* model_path,
+                                             float x, float y, float z);
+struct LEEntityHandle EditorCreateCharacterEntity(const char* name, const char* model_path,
+                                                  float x, float y, float z);
+struct LEEntityHandle EditorCreateCameraEntity(const char* name, enum CameraMode mode,
+                                               float x, float y, float z);
+struct LEEntityHandle EditorCreateSpawnPointEntity(const char* name, const char* spawn_tag,
+                                                   float x, float y, float z);
+struct LEEntityHandle EditorCreateTransitionEntity(const char* name, const char* target_level,
+                                                   const char* target_spawn,
+                                                   float x, float y, float z);
 void EditorDeleteSelected(void);
 void EditorDuplicateSelected(void);
 

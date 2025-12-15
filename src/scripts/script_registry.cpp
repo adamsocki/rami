@@ -220,3 +220,4 @@ void FreeScriptData(struct ScriptComponent* script) {
         script->script_data = NULL;
     }
 }
+

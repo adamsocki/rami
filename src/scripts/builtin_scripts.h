@@ -74,3 +74,4 @@ void TriggerZoneScript_TriggerExit(struct LEEntity* self, struct LEEntity* other
 #endif
 
 #endif // BUILTIN_SCRIPTS_H
+

@@ -53,8 +53,13 @@ void GameInit() {
         // Load glTF model
         LOG_SYSTEM("Loading Duck model...\n");
         const char* modelPath = "../assets/models/Duck.glb";
-
-        if (LoadGLTF(modelPath, &duckModel)) {
+        int loaded = LoadGLTF(modelPath, &duckModel);
+        if (!loaded) {
+            modelPath = "assets/models/Duck.glb";
+            loaded = LoadGLTF(modelPath, &duckModel);
+        }
+        
+        if (loaded) {
             LOG_SYSTEM("Duck model loaded successfully!\n");
             LOG_SYSTEM("  Meshes: %u\n", duckModel.mesh_count);
             LOG_SYSTEM("  Materials: %u\n", duckModel.material_count);

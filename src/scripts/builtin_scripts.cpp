@@ -285,3 +285,4 @@ void RegisterBuiltinScripts(void) {
     
     LOG_SYSTEM("Registered %d built-in scripts\n", GetRegisteredScriptCount());
 }
+

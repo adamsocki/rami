@@ -1,22 +1,14 @@
 #!/bin/bash
 
+set -e
 echo "Building Rami project with CMake..."
 
-# Create build directory
-mkdir -p build
-cd build
-
 # Configure with CMake
-cmake ..
+cmake -S . -B build
 
 # Build the project
-make
+cmake --build build
 
-if [ $? -eq 0 ]; then
-    echo "Build successful!"
-    echo "Running the application..."
-    ./rami
-else
-    echo "Build failed!"
-    exit 1
-fi
+echo "Build successful!"
+echo "Running the application..."
+./build/rami

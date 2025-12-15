@@ -85,6 +85,8 @@ struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct Compon
 struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
+struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
+struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 
 // Role compatibility check
 int IsComponentValidForRole(enum EntityRole role, enum ComponentType component);
@@ -103,6 +105,7 @@ int GetActiveLEEntityCount(struct LEEntityTable* table);
 struct LEEntityHandle MakeLEEntityHandle(int id, int generation);
 struct LEEntityHandle InvalidLEEntityHandle(void);
 int CompareLEEntityHandles(struct LEEntityHandle a, struct LEEntityHandle b);
+struct LEEntityHandle GetLEEntityHandleById(struct LEEntityTable* table, int id);
 
 #ifdef __cplusplus
 }

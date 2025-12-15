@@ -1,4 +1,5 @@
 #include "editor_state.h"
+#include "undo_redo.h"
 #include "../log.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
@@ -231,6 +232,7 @@ struct LEEntityHandle EditorCreateEntity(enum EntityRole role, const char* name)
     struct LEEntityHandle handle = CreateLevelEntity(g_editor_state.level, role, name);
     
     if (IsValidLEHandle(&g_editor_state.level->entity_table, handle)) {
+        RecordCreateEntity(handle);
         MarkLevelDirty();
         SelectEntity(handle);
     }
@@ -238,11 +240,70 @@ struct LEEntityHandle EditorCreateEntity(enum EntityRole role, const char* name)
     return handle;
 }
 
+static struct LEEntityHandle finalize_created_entity(struct LEEntityHandle handle) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    if (IsValidLEHandle(&g_editor_state.level->entity_table, handle)) {
+        RecordCreateEntity(handle);
+        MarkLevelDirty();
+        SelectEntity(handle);
+    }
+    
+    return handle;
+}
+
+struct LEEntityHandle EditorCreatePropEntity(const char* name, const char* model_path,
+                                             float x, float y, float z) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    const char* path = model_path ? model_path : "";
+    struct LEEntityHandle handle = CreatePropEntity(g_editor_state.level, name, path, x, y, z);
+    return finalize_created_entity(handle);
+}
+
+struct LEEntityHandle EditorCreateCharacterEntity(const char* name, const char* model_path,
+                                                  float x, float y, float z) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    const char* path = model_path ? model_path : "";
+    struct LEEntityHandle handle = CreateCharacterEntity(g_editor_state.level, name, path, x, y, z);
+    return finalize_created_entity(handle);
+}
+
+struct LEEntityHandle EditorCreateCameraEntity(const char* name, enum CameraMode mode,
+                                               float x, float y, float z) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    struct LEEntityHandle handle = CreateCameraEntity(g_editor_state.level, name, mode, x, y, z);
+    return finalize_created_entity(handle);
+}
+
+struct LEEntityHandle EditorCreateSpawnPointEntity(const char* name, const char* spawn_tag,
+                                                   float x, float y, float z) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    const char* tag = spawn_tag ? spawn_tag : "";
+    struct LEEntityHandle handle = CreateSpawnPointEntity(g_editor_state.level, name, tag, x, y, z);
+    return finalize_created_entity(handle);
+}
+
+struct LEEntityHandle EditorCreateTransitionEntity(const char* name, const char* target_level,
+                                                   const char* target_spawn,
+                                                   float x, float y, float z) {
+    if (!g_editor_state.level) return InvalidLEEntityHandle();
+    
+    const char* level = target_level ? target_level : "";
+    const char* spawn = target_spawn ? target_spawn : "";
+    struct LEEntityHandle handle = CreateTransitionEntity(g_editor_state.level, name, level, spawn, x, y, z);
+    return finalize_created_entity(handle);
+}
+
 void EditorDeleteSelected(void) {
     if (!g_editor_state.level) return;
     
-    // Delete all selected entities
+    // Delete all selected entities (record for undo first)
     for (int i = g_editor_state.multi_select_count - 1; i >= 0; i--) {
+        RecordDeleteEntity(g_editor_state.multi_selection[i]);
         DestroyLevelEntity(g_editor_state.level, g_editor_state.multi_selection[i]);
     }
     
@@ -316,18 +377,24 @@ void EditorAddComponent(struct LEEntityHandle handle, enum ComponentType type) {
     if (!g_editor_state.level) return;
     
     AddLEComponent(&g_editor_state.level->entity_table, &g_editor_state.level->components, handle, type);
+    RecordAddComponent(handle, type);
     MarkLevelDirty();
 }
 
 void EditorRemoveComponent(struct LEEntityHandle handle, enum ComponentType type) {
     if (!g_editor_state.level) return;
     
+    RecordRemoveComponent(handle, type);
     RemoveLEComponent(&g_editor_state.level->entity_table, handle, type);
     MarkLevelDirty();
 }
 
 void EditorMoveSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
+    if (g_editor_state.multi_select_count == 0) return;
+    
+    // Begin undo recording
+    BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
     
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
         struct TransformComponent* transform = GetLETransform(
@@ -357,11 +424,15 @@ void EditorMoveSelected(float dx, float dy, float dz) {
         }
     }
     
+    EndUndoTransform();
     MarkLevelDirty();
 }
 
 void EditorRotateSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
+    if (g_editor_state.multi_select_count == 0) return;
+    
+    BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
     
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
         struct TransformComponent* transform = GetLETransform(
@@ -385,11 +456,15 @@ void EditorRotateSelected(float dx, float dy, float dz) {
         }
     }
     
+    EndUndoTransform();
     MarkLevelDirty();
 }
 
 void EditorScaleSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
+    if (g_editor_state.multi_select_count == 0) return;
+    
+    BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
     
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
         struct TransformComponent* transform = GetLETransform(
@@ -410,6 +485,7 @@ void EditorScaleSelected(float dx, float dy, float dz) {
         }
     }
     
+    EndUndoTransform();
     MarkLevelDirty();
 }
 

@@ -14,6 +14,15 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D baseColorTex;
 layout(set = 0, binding = 1) uniform sampler2D metallicRoughnessTex;
 layout(set = 0, binding = 2) uniform sampler2D normalTex;
+layout(set = 0, binding = 3) uniform MaterialParams {
+    vec4 baseColorFactor;
+    vec4 mrac; // metallicFactor, roughnessFactor, alphaCutoff, alphaMode
+} material;
+
+layout(push_constant) uniform PushConstants {
+    mat4 viewProj;
+    vec4 cameraPos;
+} pc;
 
 // Constants
 const float PI = 3.14159265359;
@@ -64,32 +73,21 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0) {
 
 void main() {
     // Sample textures
-    vec4 baseColor = texture(baseColorTex, fragUV);
+    vec4 baseColor = texture(baseColorTex, fragUV) * material.baseColorFactor;
     vec4 metallicRoughness = texture(metallicRoughnessTex, fragUV);
     
     // Apply entity color tint
-    vec3 albedo = baseColor.rgb * fragEntityColor.rgb;
-    
-    // If texture is the default white texture (1x1), use vertex/entity color
-    if (baseColor.rgb == vec3(1.0)) {
-        albedo = fragColor * fragEntityColor.rgb;
-    }
+    vec3 albedo = baseColor.rgb * fragColor * fragEntityColor.rgb;
     
     // Metallic is in blue channel, roughness is in green channel (glTF spec)
-    float metallic = metallicRoughness.b;
-    float roughness = max(metallicRoughness.g, 0.04); // Minimum roughness to avoid artifacts
-    
-    // If using default texture, use non-metallic defaults
-    if (metallicRoughness.rgb == vec3(1.0)) {
-        metallic = 0.0;
-        roughness = 0.5;
-    }
+    float metallic = clamp(metallicRoughness.b * material.mrac.x, 0.0, 1.0);
+    float roughness = clamp(metallicRoughness.g * material.mrac.y, 0.04, 1.0);
     
     // Normal (could sample from normal map and transform, but using geometry normal for simplicity)
     vec3 N = normalize(fragNormal);
     
-    // View direction (simplified - assumes camera at origin, should use camera position)
-    vec3 V = normalize(-fragWorldPos);
+    // View direction
+    vec3 V = normalize(pc.cameraPos.xyz - fragWorldPos);
     
     // Light direction
     vec3 L = LIGHT_DIR;
@@ -129,5 +127,15 @@ void main() {
     // Gamma correction
     color = pow(color, vec3(1.0 / 2.2));
     
-    outColor = vec4(color, baseColor.a * fragEntityColor.a);
+    float alpha = clamp(baseColor.a * fragEntityColor.a, 0.0, 1.0);
+    float alpha_mode = material.mrac.w;
+    float alpha_cutoff = material.mrac.z;
+    if (alpha_mode < 0.5) {
+        alpha = 1.0;
+    } else if (alpha_mode < 1.5) {
+        if (alpha < alpha_cutoff) discard;
+        alpha = 1.0;
+    }
+
+    outColor = vec4(color, alpha);
 }

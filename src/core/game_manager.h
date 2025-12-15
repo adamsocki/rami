@@ -35,9 +35,36 @@ struct System {
 // Event types
 enum EventType {
     Event_None = 0,
+    
+    // Physics events
     Event_Collision,
     Event_TriggerEnter,
     Event_TriggerExit,
+    Event_TriggerStay,
+    
+    // Gameplay events
+    Event_Damage,
+    Event_Heal,
+    Event_Death,
+    Event_Spawn,
+    
+    // Interaction events
+    Event_Interact,
+    Event_PickUp,
+    Event_Drop,
+    Event_Use,
+    
+    // State events
+    Event_StateEnter,
+    Event_StateExit,
+    Event_AnimationEnd,
+    
+    // Level events
+    Event_LevelStart,
+    Event_LevelEnd,
+    Event_Checkpoint,
+    
+    // Custom events (user-defined)
     Event_Custom,
     
     Event_Count

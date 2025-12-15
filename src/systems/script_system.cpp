@@ -347,3 +347,4 @@ void CallScriptEvent(struct LevelData* level, struct LEEntityHandle entity, stru
         info->on_event(e, event, level);
     }
 }
+

@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <ctype.h>
 
 // Helper to get directory from filepath
 static void get_directory(const char* filepath, char* dir, size_t dir_size) {
@@ -26,6 +28,31 @@ static void get_directory(const char* filepath, char* dir, size_t dir_size) {
     } else {
         dir[0] = '\0';
     }
+}
+
+static int contains_substring_ci(const char* haystack, const char* needle) {
+    if (!haystack || !needle || needle[0] == '\0') return 0;
+
+    size_t needle_len = strlen(needle);
+    for (const char* p = haystack; *p; p++) {
+        size_t i = 0;
+        while (i < needle_len) {
+            char a = p[i];
+            char b = needle[i];
+            if (!a) break;
+            if (tolower((unsigned char)a) != tolower((unsigned char)b)) break;
+            i++;
+        }
+        if (i == needle_len) return 1;
+    }
+    return 0;
+}
+
+static int get_alpha_mode(const cgltf_material* mat) {
+    if (!mat) return 0;
+    if (mat->alpha_mode == cgltf_alpha_mode_mask) return 1;
+    if (mat->alpha_mode == cgltf_alpha_mode_blend) return 2;
+    return 0;
 }
 
 // Load texture from glTF image
@@ -107,8 +134,77 @@ static int32_t load_gltf_material(const cgltf_material* material, const int32_t*
         normal_tex = texture_map ? texture_map[2] : -1;  // Simplified
     }
     
+    int alpha_mode = get_alpha_mode(material);
+    float alpha_cutoff = (material && material->alpha_cutoff > 0.0f) ? material->alpha_cutoff : 0.5f;
+
     return CreatePBRMaterial(base_color_tex, metallic_roughness_tex, normal_tex,
-                             base_color_factor, metallic, roughness);
+                             base_color_factor, metallic, roughness, alpha_mode, alpha_cutoff);
+}
+
+static void get_primary_uv_info_from_material(const cgltf_material* material, int* out_uv_set,
+                                             int* out_has_transform,
+                                             float out_offset[2], float out_scale[2], float* out_rotation) {
+    if (out_uv_set) *out_uv_set = 0;
+    if (out_has_transform) *out_has_transform = 0;
+    if (out_offset) {
+        out_offset[0] = 0.0f;
+        out_offset[1] = 0.0f;
+    }
+    if (out_scale) {
+        out_scale[0] = 1.0f;
+        out_scale[1] = 1.0f;
+    }
+    if (out_rotation) *out_rotation = 0.0f;
+
+    if (!material) return;
+
+    const cgltf_texture_view* view = NULL;
+
+    if (material->has_pbr_metallic_roughness) {
+        if (material->pbr_metallic_roughness.base_color_texture.texture) {
+            view = &material->pbr_metallic_roughness.base_color_texture;
+        } else if (material->pbr_metallic_roughness.metallic_roughness_texture.texture) {
+            view = &material->pbr_metallic_roughness.metallic_roughness_texture;
+        }
+    }
+
+    if (!view) {
+        if (material->normal_texture.texture) {
+            view = &material->normal_texture;
+        }
+    }
+
+    if (!view) return;
+
+    int uv_set = (int)view->texcoord;
+    int has_transform = 0;
+    float offset[2] = {0.0f, 0.0f};
+    float scale[2] = {1.0f, 1.0f};
+    float rotation = 0.0f;
+
+    if (view->has_transform) {
+        has_transform = 1;
+        offset[0] = view->transform.offset[0];
+        offset[1] = view->transform.offset[1];
+        scale[0] = view->transform.scale[0];
+        scale[1] = view->transform.scale[1];
+        rotation = view->transform.rotation;
+        if (view->transform.has_texcoord) {
+            uv_set = (int)view->transform.texcoord;
+        }
+    }
+
+    if (out_uv_set) *out_uv_set = uv_set;
+    if (out_has_transform) *out_has_transform = has_transform;
+    if (out_offset) {
+        out_offset[0] = offset[0];
+        out_offset[1] = offset[1];
+    }
+    if (out_scale) {
+        out_scale[0] = scale[0];
+        out_scale[1] = scale[1];
+    }
+    if (out_rotation) *out_rotation = rotation;
 }
 
 int LoadGLTF(const char* filepath, struct GLTFModel* result) {
@@ -213,10 +309,26 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                 metallic_factor = mat->pbr_metallic_roughness.metallic_factor;
                 roughness_factor = mat->pbr_metallic_roughness.roughness_factor;
             }
+
+            int alpha_mode = get_alpha_mode(mat);
+            float alpha_cutoff = (mat->alpha_cutoff > 0.0f) ? mat->alpha_cutoff : 0.5f;
+
+            if (contains_substring_ci(mat->name, "glass") || contains_substring_ci(mat->name, "window")) {
+                alpha_mode = 2;  // blend
+                base_color[0] = 0.55f;
+                base_color[1] = 0.75f;
+                base_color[2] = 0.95f;
+                base_color[3] = 0.25f;
+                metallic_factor = 0.0f;
+                roughness_factor = 0.10f;
+                base_color_tex = -1;
+                metallic_roughness_tex = -1;
+                normal_tex = -1;
+            }
             
             result->material_indices[i] = CreatePBRMaterial(
                 base_color_tex, metallic_roughness_tex, normal_tex,
-                base_color, metallic_factor, roughness_factor);
+                base_color, metallic_factor, roughness_factor, alpha_mode, alpha_cutoff);
             
             LOG_SYSTEM("  Created material %zu\n", i);
         }
@@ -250,6 +362,14 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                 const cgltf_accessor* pos_accessor = NULL;
                 const cgltf_accessor* norm_accessor = NULL;
                 const cgltf_accessor* uv_accessor = NULL;
+
+                int uv_set = 0;
+                int uv_has_transform = 0;
+                float uv_offset[2] = {0.0f, 0.0f};
+                float uv_scale[2] = {1.0f, 1.0f};
+                float uv_rotation = 0.0f;
+                get_primary_uv_info_from_material(primitive->material, &uv_set, &uv_has_transform,
+                                                  uv_offset, uv_scale, &uv_rotation);
                 
                 for (cgltf_size attr_idx = 0; attr_idx < primitive->attributes_count; attr_idx++) {
                     const cgltf_attribute* attr = &primitive->attributes[attr_idx];
@@ -257,7 +377,7 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                         pos_accessor = attr->data;
                     } else if (attr->type == cgltf_attribute_type_normal) {
                         norm_accessor = attr->data;
-                    } else if (attr->type == cgltf_attribute_type_texcoord && attr->index == 0) {
+                    } else if (attr->type == cgltf_attribute_type_texcoord && (int)attr->index == uv_set) {
                         uv_accessor = attr->data;
                     }
                 }
@@ -295,6 +415,16 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     // UV (default to 0,0 if not present)
                     if (uv_accessor) {
                         cgltf_accessor_read_float(uv_accessor, v, vertices[v].uv, 2);
+                        if (uv_has_transform) {
+                            float u = vertices[v].uv[0] * uv_scale[0];
+                            float w = vertices[v].uv[1] * uv_scale[1];
+                            float c = cosf(uv_rotation);
+                            float s = sinf(uv_rotation);
+                            float ru = c * u - s * w;
+                            float rv = s * u + c * w;
+                            vertices[v].uv[0] = ru + uv_offset[0];
+                            vertices[v].uv[1] = rv + uv_offset[1];
+                        }
                     } else {
                         vertices[v].uv[0] = 0.0f;
                         vertices[v].uv[1] = 0.0f;
@@ -403,4 +533,3 @@ void DestroyGLTFModel(struct GLTFModel* model) {
     
     FreeGLTFModel(model);
 }
-

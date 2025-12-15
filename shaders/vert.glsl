@@ -16,6 +16,7 @@ layout(location = 8) in vec4 inInstanceColor;
 // Push constants for view-projection matrix
 layout(push_constant) uniform PushConstants {
     mat4 viewProj;
+    vec4 cameraPos;
 } pc;
 
 // Outputs to fragment shader

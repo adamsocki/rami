@@ -1,5 +1,8 @@
 #include "editor_ui.h"
+#include "asset_browser.h"
+#include "undo_redo.h"
 #include "../log.h"
+#include "../scripts/script_registry.h"
 #include "../../external/imgui/imgui.h"
 #include <string.h>
 #include <stdio.h>
@@ -31,6 +34,25 @@ static bool s_show_entity_list = true;
 static bool s_show_property_panel = true;
 static bool s_show_asset_browser = false;
 static bool s_show_level_settings = false;
+
+static const char* get_default_new_entity_model_path(void) {
+    if (!g_asset_browser.initialized || g_asset_browser.asset_count <= 0) return "";
+    
+    if (g_asset_browser.selected_index >= 0 && g_asset_browser.selected_index < g_asset_browser.asset_count) {
+        struct AssetEntry* selected = GetAssetByIndex(g_asset_browser.selected_index);
+        if (selected && selected->type == AssetType_Model) {
+            return selected->path;
+        }
+    }
+    
+    for (int i = 0; i < g_asset_browser.asset_count; i++) {
+        if (g_asset_browser.assets[i].valid && g_asset_browser.assets[i].type == AssetType_Model) {
+            return g_asset_browser.assets[i].path;
+        }
+    }
+    
+    return "";
+}
 
 static void SyncBoolState(void) {
     // Sync from EditorState to local bools
@@ -68,6 +90,11 @@ void RenderEditorUI(void) {
         RenderLevelSettingsPanel();
     }
     
+    if (s_show_asset_browser) {
+        g_asset_browser.show_browser = 1;
+        RenderAssetBrowserUI();
+    }
+    
     SyncIntState();
 }
 
@@ -94,11 +121,11 @@ void RenderEditorMenuBar(void) {
         }
         
         if (ImGui::BeginMenu("Edit")) {
-            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, false)) {
-                // TODO: Implement undo
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, CanUndo())) {
+                Undo();
             }
-            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, false)) {
-                // TODO: Implement redo
+            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, CanRedo())) {
+                Redo();
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Delete", "Del", false, g_editor_state.selected.id != 0)) {
@@ -116,57 +143,21 @@ void RenderEditorMenuBar(void) {
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Prop")) {
-                struct LEEntityHandle handle = EditorCreateEntity(Role_Prop, "Prop");
-                if (g_editor_state.level && handle.id != 0) {
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Render);
-                }
+                const char* model_path = get_default_new_entity_model_path();
+                EditorCreatePropEntity("Prop", model_path, 0, 0, 0);
             }
             if (ImGui::MenuItem("Character")) {
-                struct LEEntityHandle handle = EditorCreateEntity(Role_Character, "Character");
-                if (g_editor_state.level && handle.id != 0) {
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Render);
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Collider);
-                }
+                const char* model_path = get_default_new_entity_model_path();
+                EditorCreateCharacterEntity("Character", model_path, 0, 0, 0);
             }
             if (ImGui::MenuItem("Camera")) {
-                struct LEEntityHandle handle = EditorCreateEntity(Role_Scene, "Camera");
-                if (g_editor_state.level && handle.id != 0) {
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Camera);
-                }
+                EditorCreateCameraEntity("Camera", CameraMode_Free, 0, 0, 0);
             }
             if (ImGui::MenuItem("Spawn Point")) {
-                struct LEEntityHandle handle = EditorCreateEntity(Role_System, "SpawnPoint");
-                if (g_editor_state.level && handle.id != 0) {
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_SpawnPoint);
-                }
+                EditorCreateSpawnPointEntity("SpawnPoint", "", 0, 0, 0);
             }
             if (ImGui::MenuItem("Transition Zone")) {
-                struct LEEntityHandle handle = EditorCreateEntity(Role_System, "Transition");
-                if (g_editor_state.level && handle.id != 0) {
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Transition);
-                    AddLEComponent(&g_editor_state.level->entity_table, 
-                                   &g_editor_state.level->components, 
-                                   handle, Component_Collider);
-                    // Set collider as trigger
-                    struct ColliderComponent* collider = GetLECollider(
-                        &g_editor_state.level->entity_table,
-                        &g_editor_state.level->components,
-                        handle
-                    );
-                    if (collider) collider->is_trigger = 1;
-                }
+                EditorCreateTransitionEntity("Transition", "", "", 0, 0, 0);
             }
             ImGui::EndMenu();
         }
@@ -397,15 +388,91 @@ void RenderPropertyPanel(void) {
             if (render && ImGui::CollapsingHeader("Render", ImGuiTreeNodeFlags_DefaultOpen)) {
                 bool changed = false;
                 
-                char model_buf[256];
-                strncpy(model_buf, render->model_path, 256);
-                if (ImGui::InputText("Model", model_buf, 256)) {
-                    strncpy(render->model_path, model_buf, 256);
-                    changed = true;
+                // Model dropdown - shows available models from asset browser
+                ImGui::Text("Model:");
+                
+                // Build list of available models
+                int model_count = GetAssetCountByType(AssetType_Model);
+                
+                // Find current model index
+                int current_model = -1;
+                const char* current_model_name = "(None)";
+                if (render->model_path[0] != '\0') {
+                    struct AssetEntry* found = FindAssetByPath(render->model_path);
+                    if (found) {
+                        current_model_name = found->name;
+                        // Find index
+                        for (int i = 0; i < g_asset_browser.asset_count; i++) {
+                            if (&g_asset_browser.assets[i] == found) {
+                                current_model = i;
+                                break;
+                            }
+                        }
+                    } else {
+                        current_model_name = render->model_path;
+                    }
                 }
+                
+                // Combo box for model selection
+                ImGui::SetNextItemWidth(-60);
+                if (ImGui::BeginCombo("##ModelCombo", current_model_name)) {
+                    // None option
+                    if (ImGui::Selectable("(None)", current_model == -1)) {
+                        render->model_path[0] = '\0';
+                        changed = true;
+                    }
+                    
+                    // List all model assets
+                    for (int i = 0; i < g_asset_browser.asset_count; i++) {
+                        struct AssetEntry* asset = &g_asset_browser.assets[i];
+                        if (asset->type != AssetType_Model) continue;
+                        
+                        bool is_selected = (current_model == i);
+                        if (ImGui::Selectable(asset->name, is_selected)) {
+                            strncpy(render->model_path, asset->path, 255);
+                            render->model_path[255] = '\0';
+                            changed = true;
+                        }
+                        
+                        // Tooltip with full path
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::BeginTooltip();
+                            ImGui::Text("Path: %s", asset->path);
+                            ImGui::EndTooltip();
+                        }
+                        
+                        if (is_selected) {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                
+                // Browse button to open asset browser
+                ImGui::SameLine();
+                if (ImGui::Button("Browse")) {
+                    g_asset_browser.filter_type = AssetType_Model;
+                    g_asset_browser.show_browser = 1;
+                    g_editor_state.show_asset_browser = 1;
+                }
+                
+                // Manual path input (collapsible for advanced use)
+                if (ImGui::TreeNode("Manual Path")) {
+                    char model_buf[256];
+                    strncpy(model_buf, render->model_path, 256);
+                    if (ImGui::InputText("##ManualModel", model_buf, 256)) {
+                        strncpy(render->model_path, model_buf, 256);
+                        changed = true;
+                    }
+                    ImGui::TreePop();
+                }
+                
+                ImGui::Separator();
                 
                 changed |= ImGui::ColorEdit4("Color", render->color);
                 changed |= ImGui::Checkbox("Visible", (bool*)&render->visible);
+                changed |= ImGui::Checkbox("Cast Shadows", (bool*)&render->cast_shadows);
+                changed |= ImGui::Checkbox("Receive Shadows", (bool*)&render->receive_shadows);
                 
                 if (changed) MarkLevelDirty();
             }
@@ -487,20 +554,278 @@ void RenderPropertyPanel(void) {
             if (script && ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen)) {
                 bool changed = false;
                 
-                char script_buf[64];
-                strncpy(script_buf, script->script_name, 64);
-                if (ImGui::InputText("Script Name", script_buf, 64)) {
-                    strncpy(script->script_name, script_buf, 64);
-                    changed = true;
+                // Script dropdown - shows registered scripts
+                ImGui::Text("Script:");
+                
+                int script_count = GetRegisteredScriptCount();
+                
+                // Find current script index
+                int current_script_idx = -1;
+                const char* current_script_name = "(None)";
+                struct ScriptInfo* current_info = NULL;
+                
+                if (script->script_name[0] != '\0') {
+                    current_script_idx = GetScriptIndex(script->script_name);
+                    if (current_script_idx >= 0) {
+                        current_info = GetScriptByIndex(current_script_idx);
+                        current_script_name = script->script_name;
+                    } else {
+                        current_script_name = script->script_name;
+                    }
                 }
                 
-                if (script->param_count > 0) {
+                // Combo box for script selection
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##ScriptCombo", current_script_name)) {
+                    // None option
+                    if (ImGui::Selectable("(None)", current_script_idx == -1)) {
+                        script->script_name[0] = '\0';
+                        script->param_count = 0;
+                        changed = true;
+                    }
+                    
+                    // List all registered scripts
+                    for (int i = 0; i < script_count; i++) {
+                        struct ScriptInfo* info = GetScriptByIndex(i);
+                        if (!info) continue;
+                        
+                        bool is_selected = (current_script_idx == i);
+                        if (ImGui::Selectable(info->name, is_selected)) {
+                            strncpy(script->script_name, info->name, 63);
+                            script->script_name[63] = '\0';
+                            
+                            // Initialize parameters with defaults from script info
+                            script->param_count = info->param_count;
+                            for (int p = 0; p < info->param_count && p < 16; p++) {
+                                script->params[p] = info->params[p].default_value;
+                            }
+                            
+                            changed = true;
+                        }
+                        
+                        // Tooltip with script description
+                        if (ImGui::IsItemHovered() && info->description[0] != '\0') {
+                            ImGui::BeginTooltip();
+                            ImGui::Text("%s", info->description);
+                            ImGui::EndTooltip();
+                        }
+                        
+                        if (is_selected) {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                
+                // Show parameters based on script definition
+                if (current_info && current_info->param_count > 0) {
+                    ImGui::Separator();
                     ImGui::Text("Parameters:");
+                    
+                    int param_idx = 0;
+                    for (int i = 0; i < current_info->param_count && param_idx < 16; i++) {
+                        struct ScriptParamDef* param_def = &current_info->params[i];
+                        
+                        switch (param_def->type) {
+                            case ParamType_Float: {
+                                if (ImGui::DragFloat(param_def->name, &script->params[param_idx], 
+                                                    0.1f, param_def->min_value, param_def->max_value)) {
+                                    changed = true;
+                                }
+                                param_idx++;
+                                break;
+                            }
+                            case ParamType_Int: {
+                                int val = (int)script->params[param_idx];
+                                if (ImGui::DragInt(param_def->name, &val, 
+                                                   1.0f, (int)param_def->min_value, (int)param_def->max_value)) {
+                                    script->params[param_idx] = (float)val;
+                                    changed = true;
+                                }
+                                param_idx++;
+                                break;
+                            }
+                            case ParamType_Bool: {
+                                bool val = script->params[param_idx] != 0.0f;
+                                if (ImGui::Checkbox(param_def->name, &val)) {
+                                    script->params[param_idx] = val ? 1.0f : 0.0f;
+                                    changed = true;
+                                }
+                                param_idx++;
+                                break;
+                            }
+                            case ParamType_Vec3: {
+                                float vec[3] = {
+                                    script->params[param_idx],
+                                    script->params[param_idx + 1],
+                                    script->params[param_idx + 2]
+                                };
+                                if (ImGui::DragFloat3(param_def->name, vec, 0.1f)) {
+                                    script->params[param_idx] = vec[0];
+                                    script->params[param_idx + 1] = vec[1];
+                                    script->params[param_idx + 2] = vec[2];
+                                    changed = true;
+                                }
+                                param_idx += 3;
+                                break;
+                            }
+                            default:
+                                param_idx++;
+                                break;
+                        }
+                        
+                        // Tooltip with parameter description
+                        if (ImGui::IsItemHovered() && param_def->description[0] != '\0') {
+                            ImGui::BeginTooltip();
+                            ImGui::Text("%s", param_def->description);
+                            ImGui::EndTooltip();
+                        }
+                    }
+                } else if (script->param_count > 0 && !current_info) {
+                    // Fallback for unknown scripts - show raw parameters
+                    ImGui::Separator();
+                    ImGui::Text("Parameters (raw):");
                     for (int i = 0; i < script->param_count && i < 16; i++) {
                         char label[16];
                         snprintf(label, sizeof(label), "Param %d", i);
                         changed |= ImGui::DragFloat(label, &script->params[i], 0.1f);
                     }
+                }
+                
+                if (changed) MarkLevelDirty();
+            }
+        }
+        
+        // SpawnPoint component
+        if (entity->component_mask & Component_SpawnPoint) {
+            struct SpawnPointComponent* spawn = GetLESpawnPoint(
+                &g_editor_state.level->entity_table,
+                &g_editor_state.level->components,
+                g_editor_state.selected
+            );
+            
+            if (spawn && ImGui::CollapsingHeader("Spawn Point", ImGuiTreeNodeFlags_DefaultOpen)) {
+                bool changed = false;
+                
+                char spawn_tag_buf[32];
+                strncpy(spawn_tag_buf, spawn->spawn_tag, 32);
+                if (ImGui::InputText("Spawn Tag", spawn_tag_buf, 32)) {
+                    strncpy(spawn->spawn_tag, spawn_tag_buf, 31);
+                    spawn->spawn_tag[31] = '\0';
+                    changed = true;
+                }
+                
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("Tag to identify which entities spawn here");
+                    ImGui::EndTooltip();
+                }
+                
+                changed |= ImGui::Checkbox("Spawn On Load", (bool*)&spawn->spawn_on_load);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("Automatically spawn entities when level loads");
+                    ImGui::EndTooltip();
+                }
+                
+                if (changed) MarkLevelDirty();
+            }
+        }
+        
+        // Transition component
+        if (entity->component_mask & Component_Transition) {
+            struct TransitionComponent* transition = GetLETransition(
+                &g_editor_state.level->entity_table,
+                &g_editor_state.level->components,
+                g_editor_state.selected
+            );
+            
+            if (transition && ImGui::CollapsingHeader("Transition", ImGuiTreeNodeFlags_DefaultOpen)) {
+                bool changed = false;
+                
+                // Target level dropdown - shows available level files
+                ImGui::Text("Target Level:");
+                
+                // Find current level selection
+                const char* current_level_name = "(None)";
+                int current_level_idx = -1;
+                
+                if (transition->target_level[0] != '\0') {
+                    struct AssetEntry* found = FindAssetByPath(transition->target_level);
+                    if (found) {
+                        current_level_name = found->name;
+                        for (int i = 0; i < g_asset_browser.asset_count; i++) {
+                            if (&g_asset_browser.assets[i] == found) {
+                                current_level_idx = i;
+                                break;
+                            }
+                        }
+                    } else {
+                        current_level_name = transition->target_level;
+                    }
+                }
+                
+                // Combo box for level selection
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##LevelCombo", current_level_name)) {
+                    // None option
+                    if (ImGui::Selectable("(None)", current_level_idx == -1)) {
+                        transition->target_level[0] = '\0';
+                        changed = true;
+                    }
+                    
+                    // List all level assets
+                    for (int i = 0; i < g_asset_browser.asset_count; i++) {
+                        struct AssetEntry* asset = &g_asset_browser.assets[i];
+                        if (asset->type != AssetType_Level) continue;
+                        
+                        bool is_selected = (current_level_idx == i);
+                        if (ImGui::Selectable(asset->name, is_selected)) {
+                            strncpy(transition->target_level, asset->path, 255);
+                            transition->target_level[255] = '\0';
+                            changed = true;
+                        }
+                        
+                        if (is_selected) {
+                            ImGui::SetItemDefaultFocus();
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                
+                // Manual level path input
+                if (ImGui::TreeNode("Manual Level Path")) {
+                    char level_buf[256];
+                    strncpy(level_buf, transition->target_level, 256);
+                    if (ImGui::InputText("##ManualLevel", level_buf, 256)) {
+                        strncpy(transition->target_level, level_buf, 256);
+                        changed = true;
+                    }
+                    ImGui::TreePop();
+                }
+                
+                ImGui::Separator();
+                
+                // Target spawn point
+                char spawn_buf[32];
+                strncpy(spawn_buf, transition->target_spawn, 32);
+                if (ImGui::InputText("Target Spawn", spawn_buf, 32)) {
+                    strncpy(transition->target_spawn, spawn_buf, 31);
+                    transition->target_spawn[31] = '\0';
+                    changed = true;
+                }
+                
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("Spawn point tag in target level");
+                    ImGui::EndTooltip();
+                }
+                
+                changed |= ImGui::Checkbox("Requires Input", (bool*)&transition->requires_input);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("If checked, player must press a key to trigger transition");
+                    ImGui::EndTooltip();
                 }
                 
                 if (changed) MarkLevelDirty();
@@ -515,30 +840,62 @@ void RenderPropertyPanel(void) {
         }
         
         if (ImGui::BeginPopup("AddComponentPopup")) {
-            if (!(entity->component_mask & Component_Render) && 
-                IsComponentValidForRole(entity->role, Component_Render)) {
-                if (ImGui::MenuItem("Render")) {
-                    EditorAddComponent(g_editor_state.selected, Component_Render);
+            // Rendering components
+            if (ImGui::BeginMenu("Rendering")) {
+                if (!(entity->component_mask & Component_Render) && 
+                    IsComponentValidForRole(entity->role, Component_Render)) {
+                    if (ImGui::MenuItem("Render")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Render);
+                    }
                 }
-            }
-            if (!(entity->component_mask & Component_Collider) && 
-                IsComponentValidForRole(entity->role, Component_Collider)) {
-                if (ImGui::MenuItem("Collider")) {
-                    EditorAddComponent(g_editor_state.selected, Component_Collider);
+                if (!(entity->component_mask & Component_Camera) && 
+                    IsComponentValidForRole(entity->role, Component_Camera)) {
+                    if (ImGui::MenuItem("Camera")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Camera);
+                    }
                 }
+                ImGui::EndMenu();
             }
-            if (!(entity->component_mask & Component_Script) && 
-                IsComponentValidForRole(entity->role, Component_Script)) {
-                if (ImGui::MenuItem("Script")) {
-                    EditorAddComponent(g_editor_state.selected, Component_Script);
+            
+            // Physics components
+            if (ImGui::BeginMenu("Physics")) {
+                if (!(entity->component_mask & Component_Collider) && 
+                    IsComponentValidForRole(entity->role, Component_Collider)) {
+                    if (ImGui::MenuItem("Collider")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Collider);
+                    }
                 }
+                ImGui::EndMenu();
             }
-            if (!(entity->component_mask & Component_Camera) && 
-                IsComponentValidForRole(entity->role, Component_Camera)) {
-                if (ImGui::MenuItem("Camera")) {
-                    EditorAddComponent(g_editor_state.selected, Component_Camera);
+            
+            // Logic components
+            if (ImGui::BeginMenu("Logic")) {
+                if (!(entity->component_mask & Component_Script) && 
+                    IsComponentValidForRole(entity->role, Component_Script)) {
+                    if (ImGui::MenuItem("Script")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Script);
+                    }
                 }
+                ImGui::EndMenu();
             }
+            
+            // Level components
+            if (ImGui::BeginMenu("Level")) {
+                if (!(entity->component_mask & Component_SpawnPoint) && 
+                    IsComponentValidForRole(entity->role, Component_SpawnPoint)) {
+                    if (ImGui::MenuItem("Spawn Point")) {
+                        EditorAddComponent(g_editor_state.selected, Component_SpawnPoint);
+                    }
+                }
+                if (!(entity->component_mask & Component_Transition) && 
+                    IsComponentValidForRole(entity->role, Component_Transition)) {
+                    if (ImGui::MenuItem("Transition")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Transition);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            
             ImGui::EndPopup();
         }
     }

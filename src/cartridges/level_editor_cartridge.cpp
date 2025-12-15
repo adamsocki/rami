@@ -4,12 +4,19 @@
 #include "../core/component.h"
 #include "../core/le_entity.h"
 #include "../level/level_data.h"
+#include "../level/world_graph.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
+#include "../systems/event_system.h"
+#include "../systems/physics_system.h"
+#include "../systems/transition_system.h"
 #include "../scripts/script_registry.h"
 #include "../scripts/builtin_scripts.h"
+#include "../core/model_cache.h"
 #include "../editor/editor_state.h"
 #include "../editor/editor_ui.h"
+#include "../editor/asset_browser.h"
+#include "../editor/undo_redo.h"
 #include "../../external/imgui/imgui.h"
 #include <GLFW/glfw3.h>
 #include <math.h>
@@ -35,9 +42,15 @@ void LevelEditorCartridgeInit(void) {
     // Initialize game manager
     InitGameManager(&g_game_manager);
     
+    // Initialize world graph
+    InitWorldGraph();
+    
     // Register systems
     RegisterCameraSystem(&g_game_manager);
     RegisterScriptSystem(&g_game_manager);
+    RegisterPhysicsSystem(&g_game_manager);
+    RegisterEventSystem(&g_game_manager);
+    RegisterTransitionSystem(&g_game_manager);
     
     // Mark camera system as always running (not play-only)
     SetSystemPlayOnly(&g_game_manager, "CameraSystem", 0);
@@ -52,11 +65,36 @@ void LevelEditorCartridgeInit(void) {
     InitEditorState();
     g_editor_state.level = &g_level_data;
     
+    // Initialize asset browser
+    InitAssetBrowser();
+    
+    // Initialize undo/redo system
+    InitUndoRedo();
+    SetUndoRedoLevel(&g_level_data);
+
+    // Model cache for glTF assets referenced by render components
+    InitModelCache();
+    
     // Link camera system to level
     g_camera_system.level = &g_level_data;
     
     // Link script system to level
     g_script_system.level = &g_level_data;
+    
+    // Link event system to level and game manager
+    g_event_system.level = &g_level_data;
+    g_event_system.game_manager = &g_game_manager;
+    
+    // Link physics system to level and game manager
+    g_physics_system.level = &g_level_data;
+    g_physics_system.game_manager = &g_game_manager;
+    
+    // Link transition system to level and game manager
+    g_transition_system.level = &g_level_data;
+    g_transition_system.game_manager = &g_game_manager;
+    
+    // Link world graph to current level
+    g_world_graph.current_level = &g_level_data;
     
     // Start in editor mode
     SetEditorActive(&g_game_manager, 1);
@@ -184,6 +222,24 @@ void LevelEditorCartridgeInput(void) {
             EditorSaveLevel();
         }
         
+        // Undo (Ctrl+Z)
+        static int last_z_state = GLFW_RELEASE;
+        int z_state = glfwGetKey(rami->window, GLFW_KEY_Z);
+        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
+            z_state == GLFW_PRESS && last_z_state == GLFW_RELEASE) {
+            Undo();
+        }
+        last_z_state = z_state;
+        
+        // Redo (Ctrl+Y)
+        static int last_y_state = GLFW_RELEASE;
+        int y_state = glfwGetKey(rami->window, GLFW_KEY_Y);
+        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
+            y_state == GLFW_PRESS && last_y_state == GLFW_RELEASE) {
+            Redo();
+        }
+        last_y_state = y_state;
+        
         // Right mouse button for camera rotation
         if (rami->mouseButtonRight) {
             if (!g_mouse_captured) {
@@ -273,10 +329,14 @@ void LevelEditorCartridgeInput(void) {
 void LevelEditorCartridgeCleanup(void) {
     LOG_SYSTEM("Level Editor Cartridge cleaning up...\n");
     
+    ClearModelCache();
+    ClearUndoRedo();
+    ClearAssetBrowser();
     CleanupEditorState();
     ClearLevelData(&g_level_data);
     CleanupGameManager(&g_game_manager);
     ClearScriptRegistry();
+    ClearWorldGraph();
     
     g_initialized = 0;
     

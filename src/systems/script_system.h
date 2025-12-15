@@ -52,3 +52,4 @@ void CallScriptEvent(struct LevelData* level, struct LEEntityHandle entity, stru
 #endif
 
 #endif // SCRIPT_SYSTEM_H
+

@@ -64,6 +64,10 @@ struct PBRMaterial {
     float base_color_factor[4];
     float metallic_factor;
     float roughness_factor;
+    int alpha_mode;                           // 0=opaque, 1=mask, 2=blend
+    float alpha_cutoff;
+    VkBuffer uniform_buffer;
+    VkDeviceMemory uniform_memory;
     VkDescriptorSet descriptor_set;           // per-material descriptor set
 };
 
@@ -83,6 +87,7 @@ struct VulkanContext {
     VkRenderPass render_pass;
     VkPipelineLayout pipeline_layout;
     VkPipeline graphics_pipeline;
+    VkPipeline graphics_pipeline_transparent;
     VkFramebuffer* swapchain_framebuffers;
     VkCommandPool command_pool;
     VkCommandBuffer* command_buffers;
@@ -117,6 +122,8 @@ struct VulkanContext {
     VkDescriptorPool descriptor_pool;
     VkDescriptorSetLayout material_descriptor_set_layout;
     VkDescriptorSet default_descriptor_set;  // Default descriptor set using white texture
+    VkBuffer default_material_uniform_buffer;
+    VkDeviceMemory default_material_uniform_memory;
 
     // Instance buffer for batched rendering
     VkBuffer instance_buffer;
@@ -162,7 +169,8 @@ struct Texture* GetTexture(int32_t texture_index);
 
 // Material management
 int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex, int32_t normal_tex,
-                          const float* base_color_factor, float metallic, float roughness);
+                          const float* base_color_factor, float metallic, float roughness,
+                          int alpha_mode, float alpha_cutoff);
 void DestroyMaterial(int32_t material_index);
 struct PBRMaterial* GetMaterial(int32_t material_index);
 

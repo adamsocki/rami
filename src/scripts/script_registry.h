@@ -132,3 +132,4 @@ void RegisterBuiltinScripts(void);
 #endif
 
 #endif // SCRIPT_REGISTRY_H
+

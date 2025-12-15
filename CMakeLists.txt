@@ -29,12 +29,17 @@ set(CORE_SOURCES
     src/core/game_manager.cpp
     src/core/component.cpp
     src/core/le_entity.cpp
+    src/core/event.cpp
+    src/core/model_cache.cpp
 )
 
 # System sources
 set(SYSTEM_SOURCES
     src/systems/camera_system.cpp
     src/systems/script_system.cpp
+    src/systems/event_system.cpp
+    src/systems/physics_system.cpp
+    src/systems/transition_system.cpp
 )
 
 # Script sources
@@ -47,6 +52,8 @@ set(SCRIPT_SOURCES
 set(EDITOR_SOURCES
     src/editor/editor_state.cpp
     src/editor/editor_ui.cpp
+    src/editor/asset_browser.cpp
+    src/editor/undo_redo.cpp
 )
 
 # Level sources
@@ -54,6 +61,7 @@ set(LEVEL_SOURCES
     src/level/level_data.cpp
     src/level/level_loader.cpp
     src/level/level_saver.cpp
+    src/level/world_graph.cpp
 )
 
 # Cartridge sources

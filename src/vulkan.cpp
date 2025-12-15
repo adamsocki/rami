@@ -11,6 +11,9 @@
 #include "entity.h"
 #include "rami.h"
 #include "imgui_integration.h"
+#include "editor/editor_state.h"
+#include "systems/camera_system.h"
+#include "core/model_cache.h"
 
 // Cube vertices with position, normal, UV, and color
 // Each face has its own vertices for proper normals
@@ -684,8 +687,8 @@ static VkShaderModule create_shader_module(const FileData* code) {
 }
 
 static void create_descriptor_set_layout() {
-    // PBR material descriptor set layout with 3 combined image samplers
-    VkDescriptorSetLayoutBinding bindings[3];
+    // PBR material descriptor set layout with 3 combined image samplers + 1 UBO
+    VkDescriptorSetLayoutBinding bindings[4];
     
     // Binding 0: Base color texture
     bindings[0].binding = 0;
@@ -707,10 +710,17 @@ static void create_descriptor_set_layout() {
     bindings[2].descriptorCount = 1;
     bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     bindings[2].pImmutableSamplers = NULL;
+
+    // Binding 3: Material parameters uniform buffer
+    bindings[3].binding = 3;
+    bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[3].descriptorCount = 1;
+    bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[3].pImmutableSamplers = NULL;
     
     VkDescriptorSetLayoutCreateInfo layout_info = {};
     layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout_info.bindingCount = 3;
+    layout_info.bindingCount = 4;
     layout_info.pBindings = bindings;
     
     if (vkCreateDescriptorSetLayout(vk_ctx->device, &layout_info, NULL, &vk_ctx->material_descriptor_set_layout) != VK_SUCCESS) {
@@ -720,16 +730,18 @@ static void create_descriptor_set_layout() {
 }
 
 static void create_descriptor_pool() {
-    // Pool sizes for material textures (3 samplers per material)
-    VkDescriptorPoolSize pool_size = {};
-    pool_size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    pool_size.descriptorCount = MAX_MATERIALS * 3;  // 3 textures per material
+    // Pool sizes for material textures (3 samplers + 1 UBO per material)
+    VkDescriptorPoolSize pool_sizes[2];
+    pool_sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    pool_sizes[0].descriptorCount = (MAX_MATERIALS + 1) * 3;  // 3 textures per material (+ default)
+    pool_sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    pool_sizes[1].descriptorCount = (MAX_MATERIALS + 1) * 1;  // 1 UBO per material (+ default)
     
     VkDescriptorPoolCreateInfo pool_info = {};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.poolSizeCount = 1;
-    pool_info.pPoolSizes = &pool_size;
-    pool_info.maxSets = MAX_MATERIALS;
+    pool_info.poolSizeCount = 2;
+    pool_info.pPoolSizes = pool_sizes;
+    pool_info.maxSets = MAX_MATERIALS + 1;
     
     if (vkCreateDescriptorPool(vk_ctx->device, &pool_info, NULL, &vk_ctx->descriptor_pool) != VK_SUCCESS) {
         fprintf(stderr, "Failed to create descriptor pool\n");
@@ -888,6 +900,24 @@ static void create_default_descriptor_set() {
         return;
     }
 
+    // Default material UBO (2 vec4s)
+    if (vk_ctx->default_material_uniform_buffer == VK_NULL_HANDLE) {
+        VkDeviceSize ubo_size = 32;
+        CreateBuffer(ubo_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                     &vk_ctx->default_material_uniform_buffer, &vk_ctx->default_material_uniform_memory);
+
+        void* mapped = NULL;
+        if (vkMapMemory(vk_ctx->device, vk_ctx->default_material_uniform_memory, 0, ubo_size, 0, &mapped) == VK_SUCCESS) {
+            float params[8] = {
+                1.0f, 1.0f, 1.0f, 1.0f,  // baseColorFactor
+                0.0f, 0.5f, 0.5f, 0.0f   // metallicFactor, roughnessFactor, alphaCutoff, alphaMode(opaque)
+            };
+            memcpy(mapped, params, sizeof(params));
+            vkUnmapMemory(vk_ctx->device, vk_ctx->default_material_uniform_memory);
+        }
+    }
+
     // Bind all three texture slots to the default white texture
     VkDescriptorImageInfo image_infos[3];
     for (int i = 0; i < 3; i++) {
@@ -896,7 +926,12 @@ static void create_default_descriptor_set() {
         image_infos[i].sampler = vk_ctx->default_white_texture.sampler;
     }
 
-    VkWriteDescriptorSet descriptor_writes[3];
+    VkDescriptorBufferInfo buffer_info = {};
+    buffer_info.buffer = vk_ctx->default_material_uniform_buffer;
+    buffer_info.offset = 0;
+    buffer_info.range = 32;
+
+    VkWriteDescriptorSet descriptor_writes[4];
     for (int i = 0; i < 3; i++) {
         descriptor_writes[i] = {};
         descriptor_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -908,7 +943,16 @@ static void create_default_descriptor_set() {
         descriptor_writes[i].pImageInfo = &image_infos[i];
     }
 
-    vkUpdateDescriptorSets(vk_ctx->device, 3, descriptor_writes, 0, NULL);
+    descriptor_writes[3] = {};
+    descriptor_writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[3].dstSet = vk_ctx->default_descriptor_set;
+    descriptor_writes[3].dstBinding = 3;
+    descriptor_writes[3].dstArrayElement = 0;
+    descriptor_writes[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    descriptor_writes[3].descriptorCount = 1;
+    descriptor_writes[3].pBufferInfo = &buffer_info;
+
+    vkUpdateDescriptorSets(vk_ctx->device, 4, descriptor_writes, 0, NULL);
 
     LOG_SYSTEM("Created default descriptor set\n");
 }
@@ -938,7 +982,14 @@ static void create_instance_buffer() {
 
 static void create_graphics_pipeline() {
     FileData vert_shader_code = read_file("../shaders/vert.spv");
+    if (!vert_shader_code.data) {
+        vert_shader_code = read_file("shaders/vert.spv");
+    }
+    
     FileData frag_shader_code = read_file("../shaders/frag.spv");
+    if (!frag_shader_code.data) {
+        frag_shader_code = read_file("shaders/frag.spv");
+    }
     
     if (!vert_shader_code.data || !frag_shader_code.data) {
         fprintf(stderr, "Failed to read shader files\n");
@@ -1066,22 +1117,41 @@ static void create_graphics_pipeline() {
     multisampling.sampleShadingEnable = VK_FALSE;
     multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-    VkPipelineColorBlendAttachmentState color_blend_attachment = {};
-    color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-    color_blend_attachment.blendEnable = VK_FALSE;
+    VkPipelineColorBlendAttachmentState color_blend_opaque = {};
+    color_blend_opaque.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    color_blend_opaque.blendEnable = VK_FALSE;
 
-    VkPipelineColorBlendStateCreateInfo color_blending = {};
-    color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    color_blending.logicOpEnable = VK_FALSE;
-    color_blending.attachmentCount = 1;
-    color_blending.pAttachments = &color_blend_attachment;
+    VkPipelineColorBlendAttachmentState color_blend_transparent = {};
+    color_blend_transparent.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    color_blend_transparent.blendEnable = VK_TRUE;
+    color_blend_transparent.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    color_blend_transparent.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    color_blend_transparent.colorBlendOp = VK_BLEND_OP_ADD;
+    color_blend_transparent.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    color_blend_transparent.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    color_blend_transparent.alphaBlendOp = VK_BLEND_OP_ADD;
 
-    // Push constants for MVP matrix and entity color
-    // Push constants now only contain view-projection matrix (model comes from instance buffer)
+    VkPipelineColorBlendStateCreateInfo color_blending_opaque = {};
+    color_blending_opaque.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    color_blending_opaque.logicOpEnable = VK_FALSE;
+    color_blending_opaque.attachmentCount = 1;
+    color_blending_opaque.pAttachments = &color_blend_opaque;
+
+    VkPipelineColorBlendStateCreateInfo color_blending_transparent = {};
+    color_blending_transparent.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    color_blending_transparent.logicOpEnable = VK_FALSE;
+    color_blending_transparent.attachmentCount = 1;
+    color_blending_transparent.pAttachments = &color_blend_transparent;
+
+    // Push constants: view-projection matrix + camera position
+    struct PushConstantsData {
+        mat4 view_proj;
+        float camera_pos[4];
+    };
     VkPushConstantRange push_range = {};
-    push_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    push_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     push_range.offset = 0;
-    push_range.size = sizeof(mat4);  // viewProj (64 bytes)
+    push_range.size = sizeof(struct PushConstantsData);
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {};
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -1100,13 +1170,16 @@ static void create_graphics_pipeline() {
     }
 
     // Depth/stencil state
-    VkPipelineDepthStencilStateCreateInfo depth_stencil = {};
-    depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth_stencil.depthTestEnable = VK_TRUE;
-    depth_stencil.depthWriteEnable = VK_TRUE;
-    depth_stencil.depthCompareOp = VK_COMPARE_OP_LESS;
-    depth_stencil.depthBoundsTestEnable = VK_FALSE;
-    depth_stencil.stencilTestEnable = VK_FALSE;
+    VkPipelineDepthStencilStateCreateInfo depth_stencil_opaque = {};
+    depth_stencil_opaque.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depth_stencil_opaque.depthTestEnable = VK_TRUE;
+    depth_stencil_opaque.depthWriteEnable = VK_TRUE;
+    depth_stencil_opaque.depthCompareOp = VK_COMPARE_OP_LESS;
+    depth_stencil_opaque.depthBoundsTestEnable = VK_FALSE;
+    depth_stencil_opaque.stencilTestEnable = VK_FALSE;
+
+    VkPipelineDepthStencilStateCreateInfo depth_stencil_transparent = depth_stencil_opaque;
+    depth_stencil_transparent.depthWriteEnable = VK_FALSE;
 
     // Dynamic state for viewport and scissor - allows resize without pipeline recreation
     VkDynamicState dynamic_states[] = {
@@ -1127,15 +1200,23 @@ static void create_graphics_pipeline() {
     pipeline_info.pViewportState = &viewport_state;
     pipeline_info.pRasterizationState = &rasterizer;
     pipeline_info.pMultisampleState = &multisampling;
-    pipeline_info.pDepthStencilState = &depth_stencil;
-    pipeline_info.pColorBlendState = &color_blending;
+    // Create opaque pipeline
+    pipeline_info.pDepthStencilState = &depth_stencil_opaque;
+    pipeline_info.pColorBlendState = &color_blending_opaque;
     pipeline_info.pDynamicState = &dynamic_state;
     pipeline_info.layout = vk_ctx->pipeline_layout;
     pipeline_info.renderPass = vk_ctx->render_pass;
     pipeline_info.subpass = 0;
 
     if (vkCreateGraphicsPipelines(vk_ctx->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &vk_ctx->graphics_pipeline) != VK_SUCCESS) {
-        fprintf(stderr, "Failed to create graphics pipeline\n");
+        fprintf(stderr, "Failed to create opaque graphics pipeline\n");
+    }
+
+    // Create transparent pipeline
+    pipeline_info.pDepthStencilState = &depth_stencil_transparent;
+    pipeline_info.pColorBlendState = &color_blending_transparent;
+    if (vkCreateGraphicsPipelines(vk_ctx->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &vk_ctx->graphics_pipeline_transparent) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create transparent graphics pipeline\n");
     }
 
     vkDestroyShaderModule(vk_ctx->device, frag_shader_module, NULL);
@@ -1287,6 +1368,11 @@ void CleanupVulkan() {
     for (uint32_t i = 0; i < vk_ctx->mesh_count; i++) {
         DestroyMesh((int32_t)i);
     }
+
+    // Cleanup materials (frees per-material UBOs)
+    for (uint32_t i = 0; i < vk_ctx->material_count; i++) {
+        DestroyMaterial((int32_t)i);
+    }
     
     // Cleanup textures
     for (uint32_t i = 0; i < vk_ctx->texture_count; i++) {
@@ -1332,6 +1418,14 @@ void CleanupVulkan() {
     if (vk_ctx->material_descriptor_set_layout != VK_NULL_HANDLE) {
         vkDestroyDescriptorSetLayout(vk_ctx->device, vk_ctx->material_descriptor_set_layout, NULL);
     }
+    if (vk_ctx->default_material_uniform_buffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(vk_ctx->device, vk_ctx->default_material_uniform_buffer, NULL);
+        vk_ctx->default_material_uniform_buffer = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->default_material_uniform_memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, vk_ctx->default_material_uniform_memory, NULL);
+        vk_ctx->default_material_uniform_memory = VK_NULL_HANDLE;
+    }
 
     if (vk_ctx->command_pool != VK_NULL_HANDLE) {
         vkDestroyCommandPool(vk_ctx->device, vk_ctx->command_pool, NULL);
@@ -1361,6 +1455,9 @@ void CleanupVulkan() {
 
     if (vk_ctx->graphics_pipeline != VK_NULL_HANDLE) {
         vkDestroyPipeline(vk_ctx->device, vk_ctx->graphics_pipeline, NULL);
+    }
+    if (vk_ctx->graphics_pipeline_transparent != VK_NULL_HANDLE) {
+        vkDestroyPipeline(vk_ctx->device, vk_ctx->graphics_pipeline_transparent, NULL);
     }
     
     if (vk_ctx->pipeline_layout != VK_NULL_HANDLE) {
@@ -1422,6 +1519,16 @@ struct MeshBatch {
 static struct MeshBatch g_batches[MAX_BATCHES];
 static uint32_t g_batch_count = 0;
 
+static int compare_instance_mesh_index(const void* a, const void* b) {
+    const struct InstanceData* ia = (const struct InstanceData*)a;
+    const struct InstanceData* ib = (const struct InstanceData*)b;
+    int32_t ma = ia->material_id;
+    int32_t mb = ib->material_id;
+    if (ma < mb) return -1;
+    if (ma > mb) return 1;
+    return 0;
+}
+
 // Callback context for collecting entity instance data
 struct CollectContext {
     mat4 view_proj;
@@ -1450,7 +1557,50 @@ static void collect_entity_instance(struct EntityManager* em, struct EntityHandl
     float color[4] = {render->r, render->g, render->b, render->a};
 
     // Add to instance buffer
-    AddInstance(model, color, render->material_index);
+    AddInstance(model, color, render->mesh_index);
+}
+
+static void collect_le_entity_instance(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
+    struct LevelData* level = (struct LevelData*)user_data;
+    if (!level || !entity) return;
+    if (!entity->active) return;
+
+    struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
+    struct LERenderComponent* render = GetLERender(&level->entity_table, &level->components, handle);
+    if (!transform || !render) return;
+    if (!render->visible) return;
+
+    mat4 entity_model;
+    Mat4Identity(entity_model);
+    Mat4Translate(entity_model, transform->position[0], transform->position[1], transform->position[2]);
+    Mat4RotateX(entity_model, transform->rotation[0]);
+    Mat4RotateY(entity_model, transform->rotation[1]);
+    Mat4RotateZ(entity_model, transform->rotation[2]);
+    Mat4Scale(entity_model, transform->scale[0], transform->scale[1], transform->scale[2]);
+
+    if (render->model_path[0] != '\0') {
+        const struct ModelDrawItem* items = NULL;
+        uint32_t item_count = 0;
+        if (GetOrLoadModelDrawItems(render->model_path, &items, &item_count) && items && item_count > 0) {
+            for (uint32_t i = 0; i < item_count; i++) {
+                mat4 combined;
+                Mat4Multiply(entity_model, items[i].node_transform, combined);
+                AddInstance(combined, render->color, items[i].mesh_index);
+            }
+            return;
+        }
+
+        const struct GLTFModel* gltf = NULL;
+        if (GetOrLoadModel(render->model_path, &gltf) && gltf && gltf->mesh_count > 0) {
+            for (uint32_t i = 0; i < gltf->mesh_count; i++) {
+                int32_t mesh_index = gltf->mesh_indices[i];
+                AddInstance(entity_model, render->color, mesh_index);
+            }
+            return;
+        }
+    }
+
+    AddInstance(entity_model, render->color, render->mesh_index);
 }
 
 static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image_index) {
@@ -1471,13 +1621,20 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
     render_pass_info.renderArea.extent = vk_ctx->swapchain_extent;
 
     VkClearValue clear_values[2];
-    clear_values[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    float clear_r = 0.0f;
+    float clear_g = 0.0f;
+    float clear_b = 0.0f;
+    if (rami) {
+        clear_r = rami->backgroundColor[0];
+        clear_g = rami->backgroundColor[1];
+        clear_b = rami->backgroundColor[2];
+    }
+    clear_values[0].color = {{clear_r, clear_g, clear_b, 1.0f}};
     clear_values[1].depthStencil = {1.0f, 0};
     render_pass_info.clearValueCount = 2;
     render_pass_info.pClearValues = clear_values;
 
     vkCmdBeginRenderPass(command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_ctx->graphics_pipeline);
 
     // Set dynamic viewport and scissor
     VkViewport viewport = {};
@@ -1497,25 +1654,55 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
 
     // Calculate view-projection matrix from camera
     mat4 view, projection, view_proj;
+    float aspect_ratio = (float)vk_ctx->swapchain_extent.width / (float)vk_ctx->swapchain_extent.height;
     
-    // Calculate target from position + front
-    float target[3];
-    target[0] = rami->camera.position[0] + rami->camera.front[0];
-    target[1] = rami->camera.position[1] + rami->camera.front[1];
-    target[2] = rami->camera.position[2] + rami->camera.front[2];
+    if (g_camera_system.level) {
+        GetCameraViewMatrix(view);
+        GetCameraProjectionMatrix(aspect_ratio, projection);
+    } else {
+        // Calculate target from position + front
+        float target[3];
+        target[0] = rami->camera.position[0] + rami->camera.front[0];
+        target[1] = rami->camera.position[1] + rami->camera.front[1];
+        target[2] = rami->camera.position[2] + rami->camera.front[2];
+        
+        Mat4LookAt(rami->camera.position, target, rami->camera.up, view);
+        Mat4Perspective(rami->camera.fov, aspect_ratio,
+                        rami->camera.near_plane, rami->camera.far_plane, projection);
+    }
     
-    Mat4LookAt(rami->camera.position, target, rami->camera.up, view);
-    Mat4Perspective(rami->camera.fov, (float)rami->windowWidth / rami->windowHeight, 
-                    rami->camera.near_plane, rami->camera.far_plane, projection);
     Mat4Multiply(projection, view, view_proj);
 
-    // Push view-projection matrix
+    float camera_pos[3];
+    if (g_camera_system.level) {
+        GetCameraPosition(camera_pos);
+    } else {
+        camera_pos[0] = rami->camera.position[0];
+        camera_pos[1] = rami->camera.position[1];
+        camera_pos[2] = rami->camera.position[2];
+    }
+
+    struct PushConstantsData {
+        mat4 view_proj;
+        float camera_pos[4];
+    } pc_data;
+    memcpy(pc_data.view_proj, view_proj, sizeof(mat4));
+    pc_data.camera_pos[0] = camera_pos[0];
+    pc_data.camera_pos[1] = camera_pos[1];
+    pc_data.camera_pos[2] = camera_pos[2];
+    pc_data.camera_pos[3] = 1.0f;
+
     vkCmdPushConstants(command_buffer, vk_ctx->pipeline_layout,
-                       VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mat4), view_proj);
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(pc_data), &pc_data);
 
     // Collect all entity instances
     BeginInstanceBatch();
     IterateAllEntities(&rami->entityManager, collect_entity_instance, NULL);
+    if (g_editor_state.level) {
+        IterateLEEntitiesWithComponent(&g_editor_state.level->entity_table, Component_Render,
+                                       collect_le_entity_instance, g_editor_state.level);
+    }
     EndInstanceBatch();
 
     // If we have instances to render
@@ -1526,40 +1713,61 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
         VkDeviceSize instance_offsets[] = {0};
         vkCmdBindVertexBuffers(command_buffer, 1, 1, instance_buffers, instance_offsets);
 
-        // Simple batching: render all entities with each loaded mesh
-        // First, render entities using loaded meshes
-        for (uint32_t mesh_idx = 0; mesh_idx < vk_ctx->mesh_count; mesh_idx++) {
-            struct Mesh* mesh = &vk_ctx->meshes[mesh_idx];
-            if (!mesh->vertex_buffer || !mesh->index_buffer) continue;
+        for (int pass = 0; pass < 2; pass++) {
+            int draw_transparent = (pass == 1);
+            VkPipeline pipeline = draw_transparent ? vk_ctx->graphics_pipeline_transparent : vk_ctx->graphics_pipeline;
+            if (pipeline == VK_NULL_HANDLE) continue;
+            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
-            // Bind this mesh's vertex and index buffers
-            VkBuffer vertex_buffers[] = {mesh->vertex_buffer};
-            VkDeviceSize vertex_offsets[] = {0};
-            vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
-            vkCmdBindIndexBuffer(command_buffer, mesh->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            // Draw instance batches (instances are sorted by mesh_index in EndInstanceBatch)
+            for (uint32_t batch_idx = 0; batch_idx < g_batch_count; batch_idx++) {
+                struct MeshBatch* batch = &g_batches[batch_idx];
+                int32_t mesh_index = batch->mesh_index;
+                uint32_t batch_start = batch->instance_start;
+                uint32_t batch_count = batch->instance_count;
 
-            // Bind material descriptor set
-            if (mesh->material_index >= 0 && mesh->material_index < (int32_t)vk_ctx->material_count) {
-                struct PBRMaterial* material = &vk_ctx->materials[mesh->material_index];
-                if (material->descriptor_set) {
+                int alpha_mode = 0;
+                if (mesh_index >= 0 && mesh_index < (int32_t)vk_ctx->mesh_count) {
+                    struct Mesh* mesh = &vk_ctx->meshes[mesh_index];
+                    if (mesh->material_index >= 0 && mesh->material_index < (int32_t)vk_ctx->material_count) {
+                        alpha_mode = vk_ctx->materials[mesh->material_index].alpha_mode;
+                    }
+                }
+                if (draw_transparent != (alpha_mode == 2)) {
+                    continue;
+                }
+
+                if (mesh_index >= 0 && mesh_index < (int32_t)vk_ctx->mesh_count) {
+                    struct Mesh* mesh = &vk_ctx->meshes[mesh_index];
+                    if (!mesh->vertex_buffer || !mesh->index_buffer) continue;
+
+                    VkBuffer vertex_buffers[] = {mesh->vertex_buffer};
+                    VkDeviceSize vertex_offsets[] = {0};
+                    vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
+                    vkCmdBindIndexBuffer(command_buffer, mesh->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+
+                    VkDescriptorSet material_set = vk_ctx->default_descriptor_set;
+                    if (mesh->material_index >= 0 && mesh->material_index < (int32_t)vk_ctx->material_count) {
+                        struct PBRMaterial* material = &vk_ctx->materials[mesh->material_index];
+                        if (material->descriptor_set) {
+                            material_set = material->descriptor_set;
+                        }
+                    }
                     vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          vk_ctx->pipeline_layout, 0, 1, &material->descriptor_set, 0, NULL);
+                                            vk_ctx->pipeline_layout, 0, 1, &material_set, 0, NULL);
+
+                    vkCmdDrawIndexed(command_buffer, mesh->index_count, batch_count, 0, 0, batch_start);
+                } else {
+                    if (!vk_ctx->vertex_buffer || !vk_ctx->index_buffer) continue;
+                    VkBuffer vertex_buffers[] = {vk_ctx->vertex_buffer};
+                    VkDeviceSize vertex_offsets[] = {0};
+                    vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
+                    vkCmdBindIndexBuffer(command_buffer, vk_ctx->index_buffer, 0, VK_INDEX_TYPE_UINT32);
+                    vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                            vk_ctx->pipeline_layout, 0, 1, &vk_ctx->default_descriptor_set, 0, NULL);
+                    vkCmdDrawIndexed(command_buffer, vk_ctx->index_count, batch_count, 0, 0, batch_start);
                 }
             }
-
-            // Draw all instances with this mesh (for now, draw all - proper batching would filter by mesh_index)
-            vkCmdDrawIndexed(command_buffer, mesh->index_count, instance_count, 0, 0, 0);
-        }
-
-        // Also render default cube for entities with mesh_index = -1
-        if (vk_ctx->vertex_buffer && vk_ctx->index_buffer) {
-            VkBuffer vertex_buffers[] = {vk_ctx->vertex_buffer};
-            VkDeviceSize vertex_offsets[] = {0};
-            vkCmdBindVertexBuffers(command_buffer, 0, 1, vertex_buffers, vertex_offsets);
-            vkCmdBindIndexBuffer(command_buffer, vk_ctx->index_buffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    vk_ctx->pipeline_layout, 0, 1, &vk_ctx->default_descriptor_set, 0, NULL);
-            vkCmdDrawIndexed(command_buffer, vk_ctx->index_count, instance_count, 0, 0, 0);
         }
     }
 
@@ -2482,7 +2690,8 @@ struct Texture* GetTexture(int32_t texture_index) {
 // ============================================================================
 
 int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex, int32_t normal_tex,
-                          const float* base_color_factor, float metallic, float roughness) {
+                          const float* base_color_factor, float metallic, float roughness,
+                          int alpha_mode, float alpha_cutoff) {
     if (!vk_ctx || vk_ctx->material_count >= MAX_MATERIALS) {
         fprintf(stderr, "Cannot create material: max materials reached\n");
         return -1;
@@ -2509,6 +2718,10 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     
     material->metallic_factor = metallic;
     material->roughness_factor = roughness;
+    material->alpha_mode = alpha_mode;
+    material->alpha_cutoff = alpha_cutoff;
+    material->uniform_buffer = VK_NULL_HANDLE;
+    material->uniform_memory = VK_NULL_HANDLE;
     
     // Allocate descriptor set
     VkDescriptorSetAllocateInfo alloc_info = {};
@@ -2531,6 +2744,23 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     if (!mr_tex) mr_tex = &vk_ctx->default_white_texture;
     if (!normal_texture) normal_texture = &vk_ctx->default_white_texture;
     
+    // Create material UBO (2 vec4s: baseColorFactor + params)
+    VkDeviceSize ubo_size = 32;
+    CreateBuffer(ubo_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &material->uniform_buffer, &material->uniform_memory);
+    void* mapped = NULL;
+    if (vkMapMemory(vk_ctx->device, material->uniform_memory, 0, ubo_size, 0, &mapped) == VK_SUCCESS) {
+        float params[8] = {
+            material->base_color_factor[0], material->base_color_factor[1],
+            material->base_color_factor[2], material->base_color_factor[3],
+            material->metallic_factor, material->roughness_factor,
+            material->alpha_cutoff, (float)material->alpha_mode
+        };
+        memcpy(mapped, params, sizeof(params));
+        vkUnmapMemory(vk_ctx->device, material->uniform_memory);
+    }
+
     // Update descriptor set
     VkDescriptorImageInfo image_infos[3];
     image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -2545,7 +2775,12 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     image_infos[2].imageView = normal_texture->view;
     image_infos[2].sampler = normal_texture->sampler;
     
-    VkWriteDescriptorSet descriptor_writes[3];
+    VkDescriptorBufferInfo buffer_info = {};
+    buffer_info.buffer = material->uniform_buffer;
+    buffer_info.offset = 0;
+    buffer_info.range = ubo_size;
+
+    VkWriteDescriptorSet descriptor_writes[4];
     for (int i = 0; i < 3; i++) {
         descriptor_writes[i] = {};
         descriptor_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2556,8 +2791,17 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
         descriptor_writes[i].descriptorCount = 1;
         descriptor_writes[i].pImageInfo = &image_infos[i];
     }
+
+    descriptor_writes[3] = {};
+    descriptor_writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[3].dstSet = material->descriptor_set;
+    descriptor_writes[3].dstBinding = 3;
+    descriptor_writes[3].dstArrayElement = 0;
+    descriptor_writes[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    descriptor_writes[3].descriptorCount = 1;
+    descriptor_writes[3].pBufferInfo = &buffer_info;
     
-    vkUpdateDescriptorSets(vk_ctx->device, 3, descriptor_writes, 0, NULL);
+    vkUpdateDescriptorSets(vk_ctx->device, 4, descriptor_writes, 0, NULL);
     
     vk_ctx->material_count++;
     LOG_SYSTEM("Created material %d with descriptor set\n", material_index);
@@ -2569,8 +2813,16 @@ void DestroyMaterial(int32_t material_index) {
     if (!vk_ctx || material_index < 0 || material_index >= (int32_t)vk_ctx->material_count) {
         return;
     }
+    struct PBRMaterial* material = &vk_ctx->materials[material_index];
+    if (material->uniform_buffer != VK_NULL_HANDLE) {
+        vkDestroyBuffer(vk_ctx->device, material->uniform_buffer, NULL);
+        material->uniform_buffer = VK_NULL_HANDLE;
+    }
+    if (material->uniform_memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, material->uniform_memory, NULL);
+        material->uniform_memory = VK_NULL_HANDLE;
+    }
     // Descriptor sets are freed when the descriptor pool is destroyed
-    // Nothing else to clean up for materials
 }
 
 struct PBRMaterial* GetMaterial(int32_t material_index) {
@@ -2625,6 +2877,34 @@ void AddInstance(const mat4 model, const float* color, int32_t material_id) {
 
 void EndInstanceBatch(void) {
     if (!vk_ctx || vk_ctx->instance_count == 0) return;
+
+    // Sort instances by mesh index (stored in InstanceData.material_id)
+    qsort(vk_ctx->instance_data_mapped, vk_ctx->instance_count, sizeof(struct InstanceData),
+          compare_instance_mesh_index);
+
+    // Build draw batches for contiguous runs of the same mesh index
+    g_batch_count = 0;
+    uint32_t i = 0;
+    while (i < vk_ctx->instance_count && g_batch_count < MAX_BATCHES) {
+        int32_t mesh_index = vk_ctx->instance_data_mapped[i].material_id;
+        uint32_t start = i;
+        uint32_t count = 1;
+        i++;
+        while (i < vk_ctx->instance_count && vk_ctx->instance_data_mapped[i].material_id == mesh_index) {
+            count++;
+            i++;
+        }
+
+        g_batches[g_batch_count].mesh_index = mesh_index;
+        g_batches[g_batch_count].instance_start = start;
+        g_batches[g_batch_count].instance_count = count;
+        g_batches[g_batch_count].material_index = -1;
+        g_batch_count++;
+    }
+
+    if (i < vk_ctx->instance_count) {
+        fprintf(stderr, "Too many instance batches (%u), some instances skipped\n", MAX_BATCHES);
+    }
     
     // Copy from staging to device buffer
     VkDeviceSize copy_size = sizeof(struct InstanceData) * vk_ctx->instance_count;
