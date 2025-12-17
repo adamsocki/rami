@@ -156,6 +156,7 @@ struct LEEntityHandle CreateCameraEntity(struct LevelData* level, const char* na
         transform->position[0] = x;
         transform->position[1] = y;
         transform->position[2] = z;
+        transform->rotation[1] = -3.14159f / 2.0f; // Look towards -Z by default
     }
     
     // Set camera mode

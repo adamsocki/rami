@@ -25,6 +25,103 @@ static void UpdateCameraVectorsFromAngles(float yaw, float pitch, float* front, 
     Vec3Normalize(up);
 }
 
+struct ActiveCameraSearch {
+    struct LevelData* level;
+    struct LEEntityHandle found;
+};
+
+static void FindActiveCameraIter(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
+    (void)entity;
+    struct ActiveCameraSearch* search = (struct ActiveCameraSearch*)user_data;
+    if (!search || !search->level) return;
+    if (search->found.id != 0) return;
+
+    struct CameraComponent* camera = GetLECamera(&search->level->entity_table, &search->level->components, handle);
+    if (camera && camera->is_active) {
+        search->found = handle;
+    }
+}
+
+static void FindAnyCameraIter(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
+    (void)entity;
+    struct ActiveCameraSearch* search = (struct ActiveCameraSearch*)user_data;
+    if (!search || !search->level) return;
+    if (search->found.id != 0) return;
+    search->found = handle;
+}
+
+static struct LEEntityHandle FindBestLevelCamera(struct LevelData* level) {
+    struct ActiveCameraSearch search;
+    search.level = level;
+    search.found = InvalidLEEntityHandle();
+    if (!level) return search.found;
+
+    IterateLEEntitiesWithComponent(&level->entity_table, Component_Camera, FindActiveCameraIter, &search);
+    if (IsValidLEHandle(&level->entity_table, search.found)) return search.found;
+
+    search.found = InvalidLEEntityHandle();
+    IterateLEEntitiesWithComponent(&level->entity_table, Component_Camera, FindAnyCameraIter, &search);
+    return search.found;
+}
+
+static void EnsureActiveLevelCamera(void) {
+    if (!g_camera_system.level) return;
+
+    if (IsValidLEHandle(&g_camera_system.level->entity_table, g_camera_system.active_camera)) {
+        struct CameraComponent* camera = GetLECamera(
+            &g_camera_system.level->entity_table,
+            &g_camera_system.level->components,
+            g_camera_system.active_camera
+        );
+        if (camera && camera->is_active) {
+            return;
+        }
+    }
+
+    struct LEEntityHandle best = FindBestLevelCamera(g_camera_system.level);
+    if (IsValidLEHandle(&g_camera_system.level->entity_table, best)) {
+        g_camera_system.active_camera = best;
+
+        struct CameraComponent* camera = GetLECamera(
+            &g_camera_system.level->entity_table,
+            &g_camera_system.level->components,
+            g_camera_system.active_camera
+        );
+        if (camera && !camera->is_active) {
+            camera->is_active = 1;
+        }
+    }
+}
+
+static int GetActiveLevelCameraComponents(struct TransformComponent** out_transform, struct CameraComponent** out_camera) {
+    if (!out_transform || !out_camera) return 0;
+    *out_transform = NULL;
+    *out_camera = NULL;
+
+    if (!g_camera_system.level) return 0;
+
+    EnsureActiveLevelCamera();
+
+    if (!IsValidLEHandle(&g_camera_system.level->entity_table, g_camera_system.active_camera)) return 0;
+
+    struct TransformComponent* transform = GetLETransform(
+        &g_camera_system.level->entity_table,
+        &g_camera_system.level->components,
+        g_camera_system.active_camera
+    );
+    struct CameraComponent* camera = GetLECamera(
+        &g_camera_system.level->entity_table,
+        &g_camera_system.level->components,
+        g_camera_system.active_camera
+    );
+
+    if (!transform || !camera) return 0;
+
+    *out_transform = transform;
+    *out_camera = camera;
+    return 1;
+}
+
 void RegisterCameraSystem(struct GameManager* gm) {
     RegisterSystem(gm, "CameraSystem", 40, 
                    CameraSystemInit, CameraSystemUpdate, CameraSystemCleanup);
@@ -74,29 +171,23 @@ void CameraSystemUpdate(struct GameManager* gm, float dt) {
         fov = g_camera_system.editor_camera.fov;
         near_plane = g_camera_system.editor_camera.near_plane;
         far_plane = g_camera_system.editor_camera.far_plane;
-    } else if (g_camera_system.level && 
-               IsValidLEHandle(&g_camera_system.level->entity_table, g_camera_system.active_camera)) {
-        // Use level camera
-        struct TransformComponent* transform = GetLETransform(
-            &g_camera_system.level->entity_table,
-            &g_camera_system.level->components,
-            g_camera_system.active_camera
-        );
-        struct CameraComponent* camera = GetLECamera(
-            &g_camera_system.level->entity_table,
-            &g_camera_system.level->components,
-            g_camera_system.active_camera
-        );
-        
-        if (transform && camera) {
+    } else if (g_camera_system.level) {
+        // Use level camera (active camera entity)
+        struct TransformComponent* transform = NULL;
+        struct CameraComponent* camera = NULL;
+        if (GetActiveLevelCameraComponents(&transform, &camera) && transform && camera) {
             position = transform->position;
             fov = camera->fov;
             near_plane = camera->near_plane;
             far_plane = camera->far_plane;
-            
+
             // Use rotation from transform for level cameras
             g_camera_system.yaw = transform->rotation[1];
             g_camera_system.pitch = transform->rotation[0];
+
+            // Clamp pitch to prevent flipping / bad cross products
+            if (g_camera_system.pitch > 1.5f) g_camera_system.pitch = 1.5f;
+            if (g_camera_system.pitch < -1.5f) g_camera_system.pitch = -1.5f;
         } else {
             // Fallback to editor camera
             position = g_camera_system.editor_transform.position;
@@ -141,6 +232,23 @@ void CameraSystemCleanup(struct GameManager* gm) {
 
 void SetActiveLevelCamera(struct LEEntityHandle handle) {
     g_camera_system.active_camera = handle;
+
+    if (g_camera_system.level && IsValidLEHandle(&g_camera_system.level->entity_table, handle)) {
+        for (int i = 0; i < g_camera_system.level->components.camera_count; i++) {
+            g_camera_system.level->components.cameras[i].is_active = 0;
+        }
+
+        // Activate selected camera
+        struct CameraComponent* camera = GetLECamera(
+            &g_camera_system.level->entity_table,
+            &g_camera_system.level->components,
+            handle
+        );
+        if (camera) {
+            camera->is_active = 1;
+        }
+    }
+
     LOG_SYSTEM("Active camera set to entity %d\n", handle.id);
 }
 
@@ -202,6 +310,73 @@ void RotateEditorCamera(float yaw_offset, float pitch_offset) {
     if (g_camera_system.pitch < -1.5f) g_camera_system.pitch = -1.5f;
 }
 
+void MoveLevelCamera(int forward, int backward, int left, int right, int up, int down, float dt) {
+    struct TransformComponent* transform = NULL;
+    struct CameraComponent* camera = NULL;
+    if (!GetActiveLevelCameraComponents(&transform, &camera)) return;
+    if (!transform || !camera) return;
+    if (camera->mode != CameraMode_Free) return;
+
+    float speed = camera->mode_data.free.movement_speed;
+
+    // Calculate camera vectors from transform rotation
+    float front[3], right_vec[3], up_vec[3];
+    float yaw = transform->rotation[1];
+    float pitch = transform->rotation[0];
+    if (pitch > 1.5f) pitch = 1.5f;
+    if (pitch < -1.5f) pitch = -1.5f;
+    UpdateCameraVectorsFromAngles(yaw, pitch, front, right_vec, up_vec);
+
+    float velocity = speed * dt;
+
+    if (forward) {
+        transform->position[0] += front[0] * velocity;
+        transform->position[1] += front[1] * velocity;
+        transform->position[2] += front[2] * velocity;
+    }
+    if (backward) {
+        transform->position[0] -= front[0] * velocity;
+        transform->position[1] -= front[1] * velocity;
+        transform->position[2] -= front[2] * velocity;
+    }
+    if (left) {
+        transform->position[0] -= right_vec[0] * velocity;
+        transform->position[1] -= right_vec[1] * velocity;
+        transform->position[2] -= right_vec[2] * velocity;
+    }
+    if (right) {
+        transform->position[0] += right_vec[0] * velocity;
+        transform->position[1] += right_vec[1] * velocity;
+        transform->position[2] += right_vec[2] * velocity;
+    }
+    if (up) {
+        transform->position[1] += velocity;
+    }
+    if (down) {
+        transform->position[1] -= velocity;
+    }
+}
+
+void RotateLevelCamera(float yaw_offset, float pitch_offset) {
+    struct TransformComponent* transform = NULL;
+    struct CameraComponent* camera = NULL;
+    if (!GetActiveLevelCameraComponents(&transform, &camera)) return;
+    if (!transform || !camera) return;
+    if (camera->mode != CameraMode_Free) return;
+
+    float sensitivity = camera->mode_data.free.mouse_sensitivity;
+
+    transform->rotation[1] += yaw_offset * sensitivity;
+    transform->rotation[0] += pitch_offset * sensitivity;
+
+    // Clamp pitch to prevent flipping
+    if (transform->rotation[0] > 1.5f) transform->rotation[0] = 1.5f;
+    if (transform->rotation[0] < -1.5f) transform->rotation[0] = -1.5f;
+
+    // Keep level (no roll)
+    transform->rotation[2] = 0.0f;
+}
+
 void GetCameraViewMatrix(float* out_matrix) {
     if (out_matrix) {
         memcpy(out_matrix, g_camera_system.view_matrix, sizeof(float) * 16);
@@ -221,6 +396,14 @@ void GetCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
         fov = 60.0f;
         near_plane = 0.1f;
         far_plane = 1000.0f;
+
+        struct TransformComponent* transform = NULL;
+        struct CameraComponent* camera = NULL;
+        if (GetActiveLevelCameraComponents(&transform, &camera) && camera) {
+            fov = camera->fov;
+            near_plane = camera->near_plane;
+            far_plane = camera->far_plane;
+        }
     }
     
     float fov_rad = fov * 3.14159f / 180.0f;
@@ -235,10 +418,17 @@ void GetCameraPosition(float* out_position) {
         out_position[1] = g_camera_system.editor_transform.position[1];
         out_position[2] = g_camera_system.editor_transform.position[2];
     } else {
-        // TODO: Get from active level camera
-        out_position[0] = 0.0f;
-        out_position[1] = 0.0f;
-        out_position[2] = 0.0f;
+        struct TransformComponent* transform = NULL;
+        struct CameraComponent* camera = NULL;
+        if (GetActiveLevelCameraComponents(&transform, &camera) && transform) {
+            out_position[0] = transform->position[0];
+            out_position[1] = transform->position[1];
+            out_position[2] = transform->position[2];
+        } else {
+            out_position[0] = g_camera_system.editor_transform.position[0];
+            out_position[1] = g_camera_system.editor_transform.position[1];
+            out_position[2] = g_camera_system.editor_transform.position[2];
+        }
     }
 }
 

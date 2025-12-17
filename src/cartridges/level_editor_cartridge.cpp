@@ -303,7 +303,7 @@ void LevelEditorCartridgeInput(void) {
         }
     } else {
         // Play mode input
-        // WASD camera movement in play mode
+        // WASD level camera movement in play mode
         int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
         int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
         int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
@@ -311,7 +311,7 @@ void LevelEditorCartridgeInput(void) {
         int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS;
         int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
         
-        MoveEditorCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
+        MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
         
         // Mouse look in play mode
         static double last_x = 0, last_y = 0;
@@ -321,7 +321,7 @@ void LevelEditorCartridgeInput(void) {
         last_y = rami->mouseY;
         
         if (rami->mouseButtonLeft || rami->mouseButtonRight) {
-            RotateEditorCamera((float)dx, (float)dy);
+            RotateLevelCamera((float)dx, (float)dy);
         }
     }
 }

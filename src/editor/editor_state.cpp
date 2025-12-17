@@ -69,6 +69,9 @@ void SetEditorActive(struct GameManager* gm, int active) {
             g_script_system.scripts_initialized = 0;
         }
     } else {
+        // Use active level camera in play mode
+        UseEditorCamera(0);
+
         // Reset script system state when entering play mode
         // (scripts will be initialized on first update)
         g_script_system.scripts_initialized = 0;

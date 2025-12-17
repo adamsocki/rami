@@ -51,9 +51,13 @@ void SetActiveLevelCamera(struct LEEntityHandle handle);
 void UseEditorCamera(int use_editor);
 void ToggleEditorCamera(void);
 
-// Editor camera control
-void MoveEditorCamera(int forward, int backward, int left, int right, int up, int down, float dt);
-void RotateEditorCamera(float yaw_offset, float pitch_offset);
+	// Editor camera control
+	void MoveEditorCamera(int forward, int backward, int left, int right, int up, int down, float dt);
+	void RotateEditorCamera(float yaw_offset, float pitch_offset);
+
+	// Level camera control (active level camera entity)
+	void MoveLevelCamera(int forward, int backward, int left, int right, int up, int down, float dt);
+	void RotateLevelCamera(float yaw_offset, float pitch_offset);
 
 // Get current view/projection matrices
 void GetCameraViewMatrix(float* out_matrix);

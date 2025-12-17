@@ -134,7 +134,7 @@ void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode) {
     switch (mode) {
         case CameraMode_Free:
             comp->mode_data.free.movement_speed = 5.0f;
-            comp->mode_data.free.mouse_sensitivity = 0.1f;
+            comp->mode_data.free.mouse_sensitivity = 0.002f;
             break;
         case CameraMode_Orbital:
             comp->mode_data.orbital.distance = 10.0f;
