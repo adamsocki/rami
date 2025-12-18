@@ -17,6 +17,7 @@
 #include "../editor/editor_ui.h"
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
+#include "../platform/file_dialog.h"
 #include "../../external/imgui/imgui.h"
 #include <GLFW/glfw3.h>
 #include <math.h>
@@ -216,12 +217,47 @@ void LevelEditorCartridgeInput(void) {
             EditorDuplicateSelected();
         }
         
-        // Save (Ctrl+S)
-        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
-            glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS) {
-            EditorSaveLevel();
+        // Save (Ctrl+S) and Save As (Ctrl+Shift+S)
+        static int last_s_state = GLFW_RELEASE;
+        int s_state = glfwGetKey(rami->window, GLFW_KEY_S);
+        int shift_pressed = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                           glfwGetKey(rami->window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+        int ctrl_pressed = glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                          glfwGetKey(rami->window, GLFW_KEY_LEFT_SUPER) == GLFW_PRESS ||
+                          glfwGetKey(rami->window, GLFW_KEY_RIGHT_SUPER) == GLFW_PRESS;
+
+        if (ctrl_pressed && s_state == GLFW_PRESS && last_s_state == GLFW_RELEASE) {
+            if (shift_pressed) {
+                // Ctrl+Shift+S - Save As
+                char path[256];
+                const char* default_name = g_editor_state.level ? g_editor_state.level->name : "untitled";
+                char default_file[256];
+                snprintf(default_file, sizeof(default_file), "%s.json", default_name);
+                if (ShowSaveFileDialog(path, sizeof(path), default_file, "Level Files")) {
+                    EditorSaveLevelAs(path);
+                }
+            } else {
+                // Ctrl+S - Save
+                EditorSaveLevel();
+            }
         }
-        
+        last_s_state = s_state;
+
+        // Open Level (Ctrl+O)
+        static int last_o_state = GLFW_RELEASE;
+        int o_state = glfwGetKey(rami->window, GLFW_KEY_O);
+        if (ctrl_pressed && o_state == GLFW_PRESS && last_o_state == GLFW_RELEASE) {
+            if (!g_editor_state.unsaved_changes ||
+                ShowConfirmDialog("Unsaved Changes", "You have unsaved changes. Discard them?")) {
+                char path[256];
+                const char* extensions[] = { "json" };
+                if (ShowOpenFileDialog(path, sizeof(path), "Level Files", extensions, 1)) {
+                    EditorLoadLevel(path);
+                }
+            }
+        }
+        last_o_state = o_state;
+
         // Undo (Ctrl+Z)
         static int last_z_state = GLFW_RELEASE;
         int z_state = glfwGetKey(rami->window, GLFW_KEY_Z);

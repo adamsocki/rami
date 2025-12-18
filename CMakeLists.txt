@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(rami VERSION 1.0 LANGUAGES C CXX)
+project(rami VERSION 1.0 LANGUAGES C CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_C_STANDARD 99)
@@ -65,6 +65,11 @@ set(LEVEL_SOURCES
     src/level/world_graph.cpp
 )
 
+# Platform sources (macOS)
+set(PLATFORM_SOURCES
+    src/platform/file_dialog_mac.mm
+)
+
 # Cartridge sources
 set(CARTRIDGE_SOURCES
     src/cartridges/duck_cartridge.cpp
@@ -92,6 +97,7 @@ set(SOURCES
     ${EDITOR_SOURCES}
     ${LEVEL_SOURCES}
     ${CARTRIDGE_SOURCES}
+    ${PLATFORM_SOURCES}
     ${CJSON_SOURCES}
     ${IMGUI_SOURCES}
 )
@@ -114,8 +120,9 @@ find_package(Vulkan REQUIRED)
 
 # Platform-specific settings
 if(APPLE)
+    find_library(COCOA_LIBRARY Cocoa)
     target_compile_definitions(rami PRIVATE GL_SILENCE_DEPRECATION)
-    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan)
+    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan ${COCOA_LIBRARY})
 elseif(UNIX)
     target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan)
 elseif(WIN32)

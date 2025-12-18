@@ -5,9 +5,19 @@
 #include "../scripts/script_registry.h"
 #include "../systems/camera_system.h"
 #include "../vulkan.h"
+#include "../platform/file_dialog.h"
 #include "../../external/imgui/imgui.h"
 #include <string.h>
 #include <stdio.h>
+
+// Helper to warn about unsaved changes
+static int CheckUnsavedChanges(void) {
+    if (g_editor_state.unsaved_changes) {
+        return ShowConfirmDialog("Unsaved Changes",
+            "You have unsaved changes. Discard them?");
+    }
+    return 1; // No unsaved changes, proceed
+}
 
 // Helper to get role name
 static const char* GetRoleName(enum EntityRole role) {
@@ -111,16 +121,30 @@ void RenderEditorMenuBar(void) {
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("New Level", "Ctrl+N")) {
-                EditorNewLevel();
+                if (CheckUnsavedChanges()) {
+                    EditorNewLevel();
+                }
             }
             if (ImGui::MenuItem("Open Level...", "Ctrl+O")) {
-                // TODO: File dialog
+                if (CheckUnsavedChanges()) {
+                    char path[256];
+                    const char* extensions[] = { "json" };
+                    if (ShowOpenFileDialog(path, sizeof(path), "Level Files", extensions, 1)) {
+                        EditorLoadLevel(path);
+                    }
+                }
             }
             if (ImGui::MenuItem("Save", "Ctrl+S")) {
                 EditorSaveLevel();
             }
             if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) {
-                // TODO: File dialog
+                char path[256];
+                const char* default_name = g_editor_state.level ? g_editor_state.level->name : "untitled";
+                char default_file[256];
+                snprintf(default_file, sizeof(default_file), "%s.json", default_name);
+                if (ShowSaveFileDialog(path, sizeof(path), default_file, "Level Files")) {
+                    EditorSaveLevelAs(path);
+                }
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit Editor", "Tab")) {

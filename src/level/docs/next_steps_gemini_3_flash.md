@@ -13,7 +13,7 @@ Based on my analysis of your codebase, you have built a very solid foundation fo
 ### 🎯 Recommended Next Steps
 
 #### 1. Editor Polish & Workflow
-*   **File Dialogs**: Implement native file dialogs for "Open Level" and "Save As" in [`editor_ui.cpp`](src/editor/editor_ui.cpp:116). Currently, these are marked as TODOs.
+*   ~~**File Dialogs**: Implement native file dialogs for "Open Level" and "Save As" in [`editor_ui.cpp`](src/editor/editor_ui.cpp:116). Currently, these are marked as TODOs.~~ ✅ **DONE** - Native macOS Cocoa dialogs implemented via [`file_dialog_mac.mm`](src/platform/file_dialog_mac.mm) with keyboard shortcuts (Ctrl+O, Ctrl+Shift+S) and unsaved changes warnings.
 *   **Prefab System**: Implement a way to save a group of entities as a "Prefab" that can be reused across levels.
 *   **Asset Thumbnails**: Enhance the [`asset_browser.cpp`](src/editor/asset_browser.cpp) to show small preview icons or thumbnails for models and textures.
 
