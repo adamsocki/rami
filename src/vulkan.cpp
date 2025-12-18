@@ -12,6 +12,7 @@
 #include "rami.h"
 #include "imgui_integration.h"
 #include "editor/editor_state.h"
+#include "editor/debug_render.h"
 #include "systems/camera_system.h"
 #include "core/model_cache.h"
 
@@ -1320,14 +1321,21 @@ int InitVulkan(GLFWwindow* window, int width, int height) {
     create_index_buffer();
     create_command_buffers();
     create_sync_objects();
-    
+
+    // Initialize debug renderer for debug visualizations
+    InitDebugRenderer(vk_ctx->device, vk_ctx->physical_device,
+                      vk_ctx->render_pass, vk_ctx->material_descriptor_set_layout);
+
     LOG_SYSTEM("Vulkan initialized successfully\n");
     return 1;
 }
 
 void CleanupVulkan() {
     if (!vk_ctx) return;
-    
+
+    // Cleanup debug renderer
+    CleanupDebugRenderer(vk_ctx->device);
+
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
         if (vk_ctx->in_flight_fences && vk_ctx->in_flight_fences[i] != VK_NULL_HANDLE) {
             vkDestroyFence(vk_ctx->device, vk_ctx->in_flight_fences[i], NULL);
@@ -1769,6 +1777,28 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
                 }
             }
         }
+    }
+
+    // Render debug lines (grid, axes, etc.)
+    if (IsDebugRendererInitialized()) {
+        BeginDebugFrame();
+        if (g_debug_render.show_grid) {
+            AddDebugGrid(g_debug_render.grid_size, g_debug_render.grid_spacing);
+        }
+        if (g_debug_render.show_origin_axes) {
+            float origin[3] = {0.0f, 0.0f, 0.0f};
+            AddDebugAxes(origin, 5.0f);
+        }
+        // Render level camera frustum when using editor camera
+        if (g_debug_render.show_camera_frustum && g_camera_system.use_editor_camera) {
+            mat4 level_view, level_proj;
+            float aspect = (float)vk_ctx->swapchain_extent.width / (float)vk_ctx->swapchain_extent.height;
+            if (GetLevelCameraViewMatrix(level_view) && GetLevelCameraProjectionMatrix(aspect, level_proj)) {
+                float frustum_color[3] = {1.0f, 0.8f, 0.2f};  // Yellow/orange
+                AddDebugFrustum(level_view, level_proj, frustum_color);
+            }
+        }
+        RenderDebugLines(command_buffer, (const float*)view_proj);
     }
 
     // Render ImGui on top of game objects

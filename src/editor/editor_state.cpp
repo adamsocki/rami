@@ -9,6 +9,9 @@
 // Global editor state
 struct EditorState g_editor_state;
 
+// Global debug render state
+struct DebugRenderState g_debug_render;
+
 void InitEditorState(void) {
     memset(&g_editor_state, 0, sizeof(struct EditorState));
     
@@ -32,7 +35,18 @@ void InitEditorState(void) {
     g_editor_state.show_property_panel = 1;
     g_editor_state.show_asset_browser = 0;
     g_editor_state.show_level_settings = 0;
-    
+    g_editor_state.show_debug_panel = 0;
+
+    // Initialize debug render state with defaults
+    memset(&g_debug_render, 0, sizeof(struct DebugRenderState));
+    g_debug_render.show_grid = 1;           // Grid on by default
+    g_debug_render.show_origin_axes = 1;    // Origin axes on by default
+    g_debug_render.show_entity_markers = 0;
+    g_debug_render.show_bounding_boxes = 0;
+    g_debug_render.show_camera_frustum = 0;
+    g_debug_render.grid_size = 20.0f;       // 20x20 units
+    g_debug_render.grid_spacing = 1.0f;     // 1 unit between lines
+
     g_editor_state.filter_by_role = 0;
     g_editor_state.role_filter = Role_Prop;
     

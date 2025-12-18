@@ -637,8 +637,97 @@
 ### 🚀 **Ready for Next Enhancements:**
 - Entity rotation and orientation
 - Instanced rendering for performance
-- Lighting and shading systems  
+- Lighting and shading systems
 - Texture mapping
 - More complex entity behaviors
 - Particle systems
 - UI/HUD overlay
+
+---
+
+## 🔧 Debug Panel & Visualization System
+
+**Date**: 2025-12-16
+**Goal**: Add in-editor debugging tools to diagnose Level Editor entity rendering issues
+
+### ✅ Phase 10: Debug Panel Implementation
+**Status**: ✅ Complete
+
+**New Files Created:**
+- `src/editor/debug_render.h` - Debug line rendering API
+- `src/editor/debug_render.cpp` - Debug line rendering implementation (Vulkan pipeline, vertex buffer management)
+- `shaders/debug_line.vert` - Simple line vertex shader (position + color with push constant viewProj)
+- `shaders/debug_line.frag` - Simple line fragment shader (pass-through color)
+- `shaders/debug_line.vert.spv` - Compiled vertex shader
+- `shaders/debug_line.frag.spv` - Compiled fragment shader
+
+**Files Modified:**
+- `src/editor/editor_state.h` - Added `DebugRenderState` struct and `show_debug_panel` flag
+- `src/editor/editor_state.cpp` - Added `g_debug_render` global initialization
+- `src/editor/editor_ui.h` - Added `RenderDebugPanel()` declaration
+- `src/editor/editor_ui.cpp` - Added comprehensive Debug Panel UI
+- `src/cartridges/level_editor_cartridge.cpp` - Added F3 keyboard toggle
+- `src/vulkan.cpp` - Integrated debug renderer (init, cleanup, and rendering)
+- `CMakeLists.txt` - Added `src/editor/debug_render.cpp` to build
+
+**Features Implemented:**
+
+1. **Debug Panel UI** (View → Debug Panel or F3):
+   - **Camera Section**:
+     - Editor camera position, rotation (yaw/pitch), front vector
+     - Level camera info (entity name, position, mode)
+     - "Reset Editor Camera" button - resets to (0, 5, 10) looking at origin
+     - "Go To Level Camera" button - teleports editor camera to level cam position
+   - **Entity Section**:
+     - Total entity count
+     - Entities with Component_Render
+     - Selected entity details (transform, render component, active status)
+     - "Jump to Selected" button - moves camera to selected entity
+   - **Rendering Section**:
+     - Instance count this frame
+     - Mesh, material, texture counts
+     - Debug renderer status
+   - **Debug Visualization Toggles**:
+     - Floor Grid (show_grid)
+     - Origin Axes (show_origin_axes)
+     - Entity Origin Markers (show_entity_markers) - placeholder
+     - Entity Bounding Boxes (show_bounding_boxes) - placeholder
+     - Camera Frustum (show_camera_frustum) - placeholder
+   - **Grid Settings**:
+     - Configurable grid size (default: 20 units)
+     - Configurable grid spacing (default: 1 unit)
+
+2. **Debug Line Rendering System**:
+   - Dedicated Vulkan pipeline for line primitives (VK_PRIMITIVE_TOPOLOGY_LINE_LIST)
+   - Dynamic vertex buffer for debug lines (10,000 lines max)
+   - Simple vertex format: position (vec3) + color (vec3)
+   - Push constant for view-projection matrix
+   - API functions:
+     - `InitDebugRenderer()` / `CleanupDebugRenderer()` - Lifecycle
+     - `BeginDebugFrame()` / `EndDebugFrame()` - Per-frame clearing
+     - `AddDebugLine()` / `AddDebugLineRGB()` - Basic line primitives
+     - `AddDebugGrid()` - Floor grid at y=0
+     - `AddDebugAxes()` - XYZ axis gizmo
+     - `AddDebugBox()` - Wireframe box
+     - `AddDebugSphere()` - Wireframe sphere
+     - `AddDebugFrustum()` - Camera frustum (placeholder)
+     - `RenderDebugLines()` - Render all queued lines
+
+3. **Vulkan Integration**:
+   - Debug renderer initialized after main Vulkan context
+   - Debug lines rendered after entities, before ImGui
+   - Proper cleanup on shutdown
+
+**Usage:**
+- Press **F3** or go to **View → Debug Panel** to toggle the debug panel
+- Enable **Floor Grid** to see a reference grid at y=0
+- Enable **Origin Axes** to see XYZ axes at world origin (Red=X, Green=Y, Blue=Z)
+- Use camera info to verify camera position and direction
+- Use entity info to verify entities are created and have render components
+
+**Testing Performed:**
+- ✅ Build succeeds
+- ✅ Application runs with debug renderer initialized
+- ✅ Debug panel accessible via F3 or menu
+
+**Why This Matters:** Provides essential debugging tools to diagnose why Level Editor entities may not be rendering. The visual grid and axes help orient the scene, while the debug panel shows camera state, entity counts, and rendering statistics.

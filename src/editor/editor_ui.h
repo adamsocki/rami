@@ -16,6 +16,7 @@ void RenderEntityListPanel(void);
 void RenderPropertyPanel(void);
 void RenderLevelSettingsPanel(void);
 void RenderToolbar(void);
+void RenderDebugPanel(void);
 
 // Helper dialogs
 void RenderNewEntityDialog(void);

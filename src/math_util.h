@@ -21,6 +21,7 @@ void Mat4Scale(mat4 m, float sx, float sy, float sz);
 void Mat4RotateX(mat4 m, float angle_radians);
 void Mat4RotateY(mat4 m, float angle_radians);
 void Mat4RotateZ(mat4 m, float angle_radians);
+int Mat4Inverse(const mat4 m, mat4 result);  // Returns 1 on success, 0 if singular
 
 // View and projection matrices
 void Mat4LookAt(const vec3 eye, const vec3 center, const vec3 up, mat4 result);

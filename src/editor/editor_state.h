@@ -12,6 +12,20 @@ extern "C" {
 #define MAX_MULTI_SELECT 32
 #define MAX_UNDO_HISTORY 100
 
+// Debug render state for visual debugging
+struct DebugRenderState {
+    int show_grid;              // Floor grid at y=0
+    int show_origin_axes;       // XYZ axes at world origin
+    int show_entity_markers;    // Small axes at each entity
+    int show_bounding_boxes;    // Wireframe bounds for entities
+    int show_camera_frustum;    // Level camera frustum visualization
+    float grid_size;            // Grid extent (default: 20)
+    float grid_spacing;         // Distance between lines (default: 1)
+};
+
+// Global debug render state
+extern struct DebugRenderState g_debug_render;
+
 // Editor tools
 enum EditorTool {
     Tool_Select,
@@ -67,6 +81,7 @@ struct EditorState {
     int show_property_panel;
     int show_asset_browser;
     int show_level_settings;
+    int show_debug_panel;         // F3 toggle - debug info and visualization controls
     
     // Entity list filter
     char entity_filter[64];

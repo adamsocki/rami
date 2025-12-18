@@ -63,6 +63,10 @@ void ToggleEditorCamera(void);
 void GetCameraViewMatrix(float* out_matrix);
 void GetCameraProjectionMatrix(float aspect_ratio, float* out_matrix);
 
+// Get level camera view/projection matrices (for frustum visualization)
+int GetLevelCameraViewMatrix(float* out_matrix);
+int GetLevelCameraProjectionMatrix(float aspect_ratio, float* out_matrix);
+
 // Get current camera position
 void GetCameraPosition(float* out_position);
 void GetCameraFront(float* out_front);

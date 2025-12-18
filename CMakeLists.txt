@@ -54,6 +54,7 @@ set(EDITOR_SOURCES
     src/editor/editor_ui.cpp
     src/editor/asset_browser.cpp
     src/editor/undo_redo.cpp
+    src/editor/debug_render.cpp
 )
 
 # Level sources

@@ -239,7 +239,23 @@ void LevelEditorCartridgeInput(void) {
             Redo();
         }
         last_y_state = y_state;
-        
+
+        // Toggle Debug Panel (F3)
+        static int last_f3_state = GLFW_RELEASE;
+        int f3_state = glfwGetKey(rami->window, GLFW_KEY_F3);
+        if (f3_state == GLFW_PRESS && last_f3_state == GLFW_RELEASE) {
+            g_editor_state.show_debug_panel = !g_editor_state.show_debug_panel;
+        }
+        last_f3_state = f3_state;
+
+        // Toggle Editor/Level Camera (F1)
+        static int last_f1_state = GLFW_RELEASE;
+        int f1_state = glfwGetKey(rami->window, GLFW_KEY_F1);
+        if (f1_state == GLFW_PRESS && last_f1_state == GLFW_RELEASE) {
+            ToggleEditorCamera();
+        }
+        last_f1_state = f1_state;
+
         // Right mouse button for camera rotation
         if (rami->mouseButtonRight) {
             if (!g_mouse_captured) {
@@ -264,8 +280,8 @@ void LevelEditorCartridgeInput(void) {
             int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
             int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
             int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-            int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS;
-            int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
+            int up = glfwGetKey(rami->window, GLFW_KEY_C) == GLFW_PRESS;
+            int down = glfwGetKey(rami->window, GLFW_KEY_V) == GLFW_PRESS;
             
             // Only move camera if right mouse is held or tool is not Move
             if (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move) {
@@ -308,9 +324,9 @@ void LevelEditorCartridgeInput(void) {
         int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
         int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
         int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-        int up = glfwGetKey(rami->window, GLFW_KEY_SPACE) == GLFW_PRESS;
-        int down = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
-        
+        int up = glfwGetKey(rami->window, GLFW_KEY_C) == GLFW_PRESS;
+        int down = glfwGetKey(rami->window, GLFW_KEY_V) == GLFW_PRESS;
+
         MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
         
         // Mouse look in play mode

@@ -434,9 +434,65 @@ void GetCameraPosition(float* out_position) {
 
 void GetCameraFront(float* out_front) {
     if (!out_front) return;
-    
+
     out_front[0] = cosf(g_camera_system.yaw) * cosf(g_camera_system.pitch);
     out_front[1] = sinf(g_camera_system.pitch);
     out_front[2] = sinf(g_camera_system.yaw) * cosf(g_camera_system.pitch);
     Vec3Normalize(out_front);
+}
+
+int GetLevelCameraViewMatrix(float* out_matrix) {
+    if (!out_matrix) return 0;
+    if (!g_camera_system.level) return 0;
+
+    struct TransformComponent* transform = NULL;
+    struct CameraComponent* camera = NULL;
+    if (!GetActiveLevelCameraComponents(&transform, &camera)) return 0;
+    if (!transform || !camera) return 0;
+
+    // Calculate camera vectors from transform rotation
+    float yaw = transform->rotation[1];
+    float pitch = transform->rotation[0];
+    if (pitch > 1.5f) pitch = 1.5f;
+    if (pitch < -1.5f) pitch = -1.5f;
+
+    float front[3], right[3], up[3];
+    front[0] = cosf(yaw) * cosf(pitch);
+    front[1] = sinf(pitch);
+    front[2] = sinf(yaw) * cosf(pitch);
+    Vec3Normalize(front);
+
+    float world_up[3] = {0.0f, 1.0f, 0.0f};
+    Vec3Cross(front, world_up, right);
+    Vec3Normalize(right);
+    Vec3Cross(right, front, up);
+    Vec3Normalize(up);
+
+    // Calculate target point
+    float target[3];
+    target[0] = transform->position[0] + front[0];
+    target[1] = transform->position[1] + front[1];
+    target[2] = transform->position[2] + front[2];
+
+    vec3 eye = {transform->position[0], transform->position[1], transform->position[2]};
+    vec3 center = {target[0], target[1], target[2]};
+    vec3 up_vec = {up[0], up[1], up[2]};
+    Mat4LookAt(eye, center, up_vec, out_matrix);
+
+    return 1;
+}
+
+int GetLevelCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
+    if (!out_matrix) return 0;
+    if (!g_camera_system.level) return 0;
+
+    struct TransformComponent* transform = NULL;
+    struct CameraComponent* camera = NULL;
+    if (!GetActiveLevelCameraComponents(&transform, &camera)) return 0;
+    if (!camera) return 0;
+
+    float fov_rad = camera->fov * 3.14159f / 180.0f;
+    Mat4Perspective(fov_rad, aspect_ratio, camera->near_plane, camera->far_plane, out_matrix);
+
+    return 1;
 }

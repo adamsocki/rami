@@ -3,6 +3,8 @@
 #include "undo_redo.h"
 #include "../log.h"
 #include "../scripts/script_registry.h"
+#include "../systems/camera_system.h"
+#include "../vulkan.h"
 #include "../../external/imgui/imgui.h"
 #include <string.h>
 #include <stdio.h>
@@ -34,6 +36,7 @@ static bool s_show_entity_list = true;
 static bool s_show_property_panel = true;
 static bool s_show_asset_browser = false;
 static bool s_show_level_settings = false;
+static bool s_show_debug_panel = false;
 
 static const char* get_default_new_entity_model_path(void) {
     if (!g_asset_browser.initialized || g_asset_browser.asset_count <= 0) return "";
@@ -60,6 +63,7 @@ static void SyncBoolState(void) {
     s_show_property_panel = g_editor_state.show_property_panel != 0;
     s_show_asset_browser = g_editor_state.show_asset_browser != 0;
     s_show_level_settings = g_editor_state.show_level_settings != 0;
+    s_show_debug_panel = g_editor_state.show_debug_panel != 0;
 }
 
 static void SyncIntState(void) {
@@ -68,6 +72,7 @@ static void SyncIntState(void) {
     g_editor_state.show_property_panel = s_show_property_panel ? 1 : 0;
     g_editor_state.show_asset_browser = s_show_asset_browser ? 1 : 0;
     g_editor_state.show_level_settings = s_show_level_settings ? 1 : 0;
+    g_editor_state.show_debug_panel = s_show_debug_panel ? 1 : 0;
 }
 
 void RenderEditorUI(void) {
@@ -94,7 +99,11 @@ void RenderEditorUI(void) {
         g_asset_browser.show_browser = 1;
         RenderAssetBrowserUI();
     }
-    
+
+    if (s_show_debug_panel) {
+        RenderDebugPanel();
+    }
+
     SyncIntState();
 }
 
@@ -167,6 +176,8 @@ void RenderEditorMenuBar(void) {
             ImGui::MenuItem("Properties", NULL, &s_show_property_panel);
             ImGui::MenuItem("Level Settings", NULL, &s_show_level_settings);
             ImGui::MenuItem("Asset Browser", NULL, &s_show_asset_browser);
+            ImGui::Separator();
+            ImGui::MenuItem("Debug Panel", "F3", &s_show_debug_panel);
             ImGui::EndMenu();
         }
         
@@ -967,6 +978,163 @@ void RenderLevelSettingsPanel(void) {
         ImGui::Text("  Renders: %d", g_editor_state.level->components.render_count);
         ImGui::Text("  Colliders: %d", g_editor_state.level->components.collider_count);
         ImGui::Text("  Cameras: %d", g_editor_state.level->components.camera_count);
+    }
+    ImGui::End();
+}
+
+void RenderDebugPanel(void) {
+    ImGui::SetNextWindowPos(ImVec2(10, 350), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(350, 500), ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("Debug Panel", &s_show_debug_panel)) {
+        // Camera section
+        if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+            // Editor camera info
+            ImGui::Text("Editor Camera:");
+            float cam_pos[3];
+            GetCameraPosition(cam_pos);
+            ImGui::Text("  Position: %.2f, %.2f, %.2f", cam_pos[0], cam_pos[1], cam_pos[2]);
+
+            float cam_front[3];
+            GetCameraFront(cam_front);
+            ImGui::Text("  Front: %.2f, %.2f, %.2f", cam_front[0], cam_front[1], cam_front[2]);
+
+            ImGui::Text("  Yaw: %.1f, Pitch: %.1f", g_camera_system.yaw, g_camera_system.pitch);
+
+            if (ImGui::Button("Reset Editor Camera")) {
+                g_camera_system.editor_transform.position[0] = 0.0f;
+                g_camera_system.editor_transform.position[1] = 5.0f;
+                g_camera_system.editor_transform.position[2] = 10.0f;
+                g_camera_system.yaw = -90.0f;
+                g_camera_system.pitch = -20.0f;
+            }
+
+            ImGui::Separator();
+
+            // Level camera info
+            ImGui::Text("Level Camera:");
+            if (g_camera_system.active_camera.id != 0 && g_editor_state.level) {
+                struct LEEntity* cam_entity = GetLEEntity(&g_editor_state.level->entity_table, g_camera_system.active_camera);
+                if (cam_entity) {
+                    ImGui::Text("  Entity: %s", cam_entity->name);
+                    struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                              &g_editor_state.level->components,
+                                                                              g_camera_system.active_camera);
+                    if (cam_transform) {
+                        ImGui::Text("  Position: %.2f, %.2f, %.2f",
+                                    cam_transform->position[0], cam_transform->position[1], cam_transform->position[2]);
+                    }
+                }
+            } else {
+                ImGui::Text("  (No active level camera)");
+            }
+
+            bool use_editor = g_camera_system.use_editor_camera != 0;
+            if (ImGui::Checkbox("Use Editor Camera", &use_editor)) {
+                UseEditorCamera(use_editor ? 1 : 0);
+            }
+
+            if (ImGui::Button("Go To Level Camera") && g_camera_system.active_camera.id != 0 && g_editor_state.level) {
+                struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                          &g_editor_state.level->components,
+                                                                          g_camera_system.active_camera);
+                if (cam_transform) {
+                    g_camera_system.editor_transform.position[0] = cam_transform->position[0];
+                    g_camera_system.editor_transform.position[1] = cam_transform->position[1];
+                    g_camera_system.editor_transform.position[2] = cam_transform->position[2];
+                }
+            }
+        }
+
+        // Entity section
+        if (ImGui::CollapsingHeader("Entities", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (g_editor_state.level) {
+                int total_count = GetLEEntityCount(&g_editor_state.level->entity_table);
+                int render_count = g_editor_state.level->components.render_count;
+
+                ImGui::Text("Total Entities: %d", total_count);
+                ImGui::Text("With Render Component: %d", render_count);
+
+                // Selected entity info
+                if (g_editor_state.selected.id != 0) {
+                    ImGui::Separator();
+                    ImGui::Text("Selected Entity:");
+
+                    struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
+                    if (entity) {
+                        ImGui::Text("  Name: %s", entity->name);
+                        ImGui::Text("  ID: %d (gen %d)", entity->id, entity->generation);
+                        ImGui::Text("  Active: %s", entity->active ? "Yes" : "No");
+                        ImGui::Text("  Role: %s", GetRoleName(entity->role));
+
+                        struct TransformComponent* transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                              &g_editor_state.level->components,
+                                                                              g_editor_state.selected);
+                        if (transform) {
+                            ImGui::Text("  Position: %.2f, %.2f, %.2f",
+                                        transform->position[0], transform->position[1], transform->position[2]);
+                            ImGui::Text("  Rotation: %.2f, %.2f, %.2f",
+                                        transform->rotation[0], transform->rotation[1], transform->rotation[2]);
+                            ImGui::Text("  Scale: %.2f, %.2f, %.2f",
+                                        transform->scale[0], transform->scale[1], transform->scale[2]);
+                        }
+
+                        struct LERenderComponent* render = GetLERender(&g_editor_state.level->entity_table,
+                                                                       &g_editor_state.level->components,
+                                                                       g_editor_state.selected);
+                        if (render) {
+                            ImGui::Text("  Visible: %s", render->visible ? "Yes" : "No");
+                            ImGui::Text("  Model: %s", render->model_path[0] ? render->model_path : "(none)");
+                            ImGui::Text("  Mesh Index: %d", render->mesh_index);
+                            ImGui::Text("  Color: %.2f, %.2f, %.2f, %.2f",
+                                        render->color[0], render->color[1], render->color[2], render->color[3]);
+                        }
+                    }
+
+                    if (ImGui::Button("Jump to Selected")) {
+                        struct TransformComponent* transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                              &g_editor_state.level->components,
+                                                                              g_editor_state.selected);
+                        if (transform) {
+                            g_camera_system.editor_transform.position[0] = transform->position[0];
+                            g_camera_system.editor_transform.position[1] = transform->position[1] + 3.0f;
+                            g_camera_system.editor_transform.position[2] = transform->position[2] + 5.0f;
+                        }
+                    }
+                } else {
+                    ImGui::Text("(No entity selected)");
+                }
+            } else {
+                ImGui::Text("(No level loaded)");
+            }
+        }
+
+        // Rendering section
+        if (ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {
+            uint32_t instance_count = GetInstanceCount();
+            ImGui::Text("Instance Count: %u", instance_count);
+            ImGui::Text("Level Pointer: %s", g_editor_state.level ? "Valid" : "NULL");
+
+            struct VulkanContext* vk = GetVulkanContext();
+            if (vk) {
+                ImGui::Text("Mesh Count: %u", vk->mesh_count);
+                ImGui::Text("Material Count: %u", vk->material_count);
+                ImGui::Text("Texture Count: %u", vk->texture_count);
+            }
+        }
+
+        // Debug visualization section
+        if (ImGui::CollapsingHeader("Debug Visualization", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Show Grid", (bool*)&g_debug_render.show_grid);
+            ImGui::Checkbox("Show Origin Axes", (bool*)&g_debug_render.show_origin_axes);
+            ImGui::Checkbox("Show Entity Markers", (bool*)&g_debug_render.show_entity_markers);
+            ImGui::Checkbox("Show Bounding Boxes", (bool*)&g_debug_render.show_bounding_boxes);
+            ImGui::Checkbox("Show Camera Frustum", (bool*)&g_debug_render.show_camera_frustum);
+
+            ImGui::Separator();
+            ImGui::DragFloat("Grid Size", &g_debug_render.grid_size, 1.0f, 1.0f, 100.0f);
+            ImGui::DragFloat("Grid Spacing", &g_debug_render.grid_spacing, 0.1f, 0.1f, 10.0f);
+        }
     }
     ImGui::End();
 }

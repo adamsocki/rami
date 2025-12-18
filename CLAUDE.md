@@ -2,260 +2,152 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Status
-
-**Entity System**: ✅ Complete and functional
-- Handle-based entity component system
-- Multiple entity types (Player, Enemy, Projectile, GameObject)
-- Component-based architecture (Position, Velocity, Render)
-- Memory-efficient with free list recycling
-- Fully integrated with main game loop
-
-**Rendering System**: ✅ Production-ready Vulkan renderer
-- SPIR-V shader compilation with vertex/fragment shaders
-- Multi-entity instanced rendering (10,000 instance capacity)
-- PBR material system with descriptor sets
-- Texture support with image sampling
-- Mesh system with vertex/index buffers
-- Multiple mesh support (256 meshes, 256 textures, 128 materials)
-
-**Camera System**: ✅ 3D camera with input controls
-- View and projection matrix generation
-- Mouse and keyboard input integration
-- Free-look camera controls
-
-**Asset Pipeline**: ✅ glTF model loading
-- glTF/glb file format support
-- Automatic mesh, material, and texture import
-- Integration with Vulkan rendering system
-
-**Next Development Phase**: Game Features & Content
-- Implement gameplay mechanics using entity system
-- Add more complex game objects and interactions
-- Expand visual effects and rendering features
-- Physics integration for collision and movement
-
 ## Build Commands
 
-This project uses **CMake** for cross-platform builds (macOS, Linux, Windows).
-
-- **Build and run**: `./build_mac.sh` (configures, compiles, and runs)
-- **Debug build**: `cmake -B build -DDEBUG_SYSTEM=ON && make -C build`
-- **Manual**: `mkdir build && cd build && cmake .. && make`
-
-The build system uses CMake to generate platform-specific build files and outputs an executable named `rami` in the `build/` directory.
+- **Build and run**: `./build_mac.sh`
+- **Debug builds**:
+  - `./build_mac_debug_system.sh` - Enable system logging
+  - `./build_mac_debug_input.sh` - Enable input logging
+  - `./build_mac_debug_test.sh` - Enable test logging
+  - `./build_mac_debug_all.sh` - Enable all debug logging
+- **Manual build**: `cmake -S . -B build && cmake --build build && ./build/rami`
 
 ### Shader Compilation
 
-Shaders must be compiled to SPIR-V format before running:
-
+Shaders must be compiled to SPIR-V before running:
 ```bash
 cd shaders/
 glslc -fshader-stage=vertex vert.glsl -o vert.spv
 glslc -fshader-stage=fragment frag.glsl -o frag.spv
+glslc -fshader-stage=vertex debug_line.vert -o debug_line.vert.spv
+glslc -fshader-stage=fragment debug_line.frag -o debug_line.frag.spv
 ```
-
-The build system expects compiled SPIR-V files in `shaders/vert.spv` and `shaders/frag.spv`.
 
 ## Architecture Overview
 
-This is a **C++-compiled Vulkan** game framework called "Rami". The codebase uses **C-style programming patterns** for simplicity and performance.
+"Rami" is a **Vulkan game framework** with a built-in **level editor**. Uses **C-style patterns** compiled as C++.
 
-### Core Architecture
+### Global Singleton
 
-The project uses a **global singleton pattern** with a central `struct Rami` that holds all application state:
-
+All state is accessed via the global `rami` pointer:
 ```c
-struct Rami {
-    GLFWwindow* window;
-    int window_width, window_height;
-    int should_close;
-    float background_color[3];
-    double mouse_x, mouse_y;
-    int mouse_button_left, mouse_button_right;
-    double delta_time, last_time;
-    struct VulkanContext* vulkan_context;
-    struct EntityManager entity_manager;
-    struct Camera* camera;
-};
-
-extern struct Rami* rami;  // Global singleton
+extern struct Rami* rami;  // Defined in rami.h
 ```
 
-The singleton is accessed globally throughout the codebase via the `rami` pointer. All major subsystems (Vulkan rendering, entity management, camera) are accessible through this global state.
+Contains: window, Vulkan context, entity manager, camera, cartridge manager, and ImGui state.
 
-### Entity System
+### Cartridge System
 
-The project includes a **handle-based entity component system** for managing game objects:
+Cartridges are self-contained game modes that can be hot-swapped at runtime:
 
-- **Entity Types**: GameObject, Player, Enemy, Projectile
-- **Components**: PositionComponent, VelocityComponent, RenderComponent
-- **Safe Handles**: Generation tracking prevents dangling pointers
-- **Memory Efficient**: Free list recycling and buffer compaction
-- **C-Style**: Follows project guidelines with struct-based components
+```c
+// Register a cartridge (in game.cpp)
+RegisterCartridge(&rami->cartridgeManager, "My Game",
+                  MyInit, MyUpdate, MyRender, MyInput, MyCleanup);
 
-Entity system files:
-- `src/entity.h` - Entity system definitions and component structures
-- `src/entity.cpp` - Entity manager implementation with handle-based access
+// Switch cartridges
+RequestCartridgeSwitch(&rami->cartridgeManager, cartridge_index);
+```
 
-### Camera System
+**Available cartridges**: `src/cartridges/`
+- `level_editor_cartridge` - Full level editor with entity manipulation
+- `duck_cartridge` - Duck demo
+- `cube_garden_cartridge` - Cube demo
+- `template_cartridge` - Starter template
 
-The project includes a **3D camera system** with view and projection matrix generation:
+### Level Editor Architecture
 
-- **View Matrix**: Generated from camera position, rotation (yaw/pitch)
-- **Projection Matrix**: Perspective projection with configurable FOV and aspect ratio
-- **Input Controls**: Mouse and keyboard integration for camera movement
-- **Free-look**: First-person style camera controls
+The level editor (`level_editor_cartridge`) is the primary development tool:
 
-Camera files:
-- `src/camera.h` - Camera structure and function declarations
-- `src/camera.cpp` - Camera matrix calculations and input handling
+**Core Systems** (`src/core/`):
+- `game_manager.h` - Orchestrates all systems, event queue, editor/play mode
+- `le_entity.h` - Level editor entity system (separate from legacy `entity.h`)
+- `component.h` - ECS components: Transform, Render, Script, Collider, Camera, SpawnPoint, Transition
 
-The camera is integrated into the rendering pipeline and automatically updates view/projection matrices each frame.
+**Editor** (`src/editor/`):
+- `editor_state.h` - Selection, tools (Move/Rotate/Scale), UI panels
+- `editor_ui.cpp` - ImGui panels: entity list, property inspector, level settings
+- `asset_browser.cpp` - Asset management UI
+- `undo_redo.cpp` - Undo/redo system
+- `debug_render.cpp` - Grid, axes, bounding boxes, camera frustum visualization
 
-### Main Loop Structure
+**Level Data** (`src/level/`):
+- `level_data.h` - Level structure with entities and components
+- `level_loader.cpp` / `level_saver.cpp` - JSON serialization via cJSON
+- `world_graph.cpp` - Level-to-level transitions
 
-The application follows a simple init-update-cleanup pattern defined in `rami.cpp`:
+**Systems** (`src/systems/`):
+- `camera_system.cpp` - Editor camera vs level camera, F1 to toggle
+- `physics_system.cpp` - Collision detection
+- `script_system.cpp` - Runtime scripting
+- `event_system.cpp` - Event dispatch
+- `transition_system.cpp` - Level transitions
 
-1. **InitRami()** - Initializes GLFW, creates window, initializes Vulkan renderer, camera, and entity system
-2. **RamiUpdate()** - Per-frame update that:
-   - Calculates delta time
-   - Polls mouse and keyboard input
-   - Updates camera via `game_input()`
-   - Updates game logic via `game_update()`
-   - Renders frame via Vulkan with instanced drawing
-   - Polls events
-3. **RamiCleanup()** - Destroys Vulkan context, camera, entity manager, window, and terminates GLFW
+### Camera Controls (Level Editor)
 
-Game-specific code goes in `src/game.cpp` with functions like `game_init()`, `game_update()`, `game_render()` and `game_input()` that access the global `rami` state.
+| Key | Action |
+|-----|--------|
+| W/A/S/D | Move forward/left/backward/right |
+| C/V | Move up/down |
+| Right Mouse + Move | Rotate camera |
+| F1 | Toggle editor/level camera |
+| F3 | Toggle debug panel |
 
-### Code Organization
+### Component System
 
-**Core Framework:**
-- `src/rami.h` - Core framework header with struct definition, macros, and function declarations
-- `src/rami.cpp` - Framework implementation (init, update, cleanup)
-- `src/main.cpp` - Application entry point with main game loop
-- `src/game.cpp` - Game-specific logic with entity creation and updates
+Components use SOA (struct of arrays) layout in `ComponentArrays`:
+- `TransformComponent` - Position, rotation, scale
+- `LERenderComponent` - Model path, mesh/material indices, color
+- `ColliderComponent` - Box/Sphere/Capsule with trigger support
+- `CameraComponent` - Free/Orbital/Follow/Fixed modes
+- `ScriptComponent` - Script name and parameters
+- `SpawnPointComponent` / `TransitionComponent` - Level flow
 
-**Entity System:**
-- `src/entity.h` - Entity system definitions and component structures
-- `src/entity.cpp` - Entity manager implementation with handle-based access
+### Event System
 
-**Rendering System:**
-- `src/vulkan.h` - Vulkan rendering system definitions (contexts, meshes, materials, textures)
-- `src/vulkan.cpp` - Vulkan rendering implementation with instancing support
-- `src/camera.h` - Camera system definitions
-- `src/camera.cpp` - Camera implementation with view/projection matrices
-- `shaders/vert.glsl` - Vertex shader (GLSL, compiled to SPIR-V)
-- `shaders/frag.glsl` - Fragment shader (GLSL, compiled to SPIR-V)
+```c
+struct Event event = {0};
+event.type = Event_Collision;
+event.entity_a = entity_id_1;
+event.entity_b = entity_id_2;
+QueueEvent(&game_manager, &event);
+```
 
-**Asset Pipeline:**
-- `src/gltf_loader.h` - glTF/glb model loader definitions
-- `src/gltf_loader.cpp` - glTF model loading and parsing implementation
-
-**Utilities:**
-- `src/math_util.h` - Linear algebra utilities (vec3, vec4, mat4)
-- `src/math_util.cpp` - Matrix and vector operations
-- `src/window.h` - Window management definitions
-- `src/window.cpp` - Window management implementation
-- `src/log.h` - Debug logging macros
+Event types: Collision, Trigger, Damage, Interact, StateEnter/Exit, LevelStart/End, Custom
 
 ## Code Style Requirements
 
-This project uses **C-style programming patterns compiled as C++**:
+**C-style C++**:
+- Use `malloc`/`free`, `NULL`, `printf`/`fprintf(stderr, ...)`
+- Structs with functions, not classes/methods
+- Avoid `std::`, templates, OOP
+- `#define GL_SILENCE_DEPRECATION` at top for macOS
 
-- **Prefer C idioms**: Use `malloc`/`free`, `NULL`, structs with functions, `printf`/`fprintf(stderr, ...)`
-- **C++ features allowed but discouraged**: Avoid classes, templates, OOP, `std::`, `nullptr` unless specifically needed
-- **Reasoning**: Maintains simplicity and C-like performance characteristics while allowing C++ compilation
-- **Always include** `#define GL_SILENCE_DEPRECATION` at the top of files for macOS compatibility
-- **Naming conventions**: `CamelCase` for functions/variables, `ALL_CAPS` for constants/macros
-- **Error handling**: Check return values, use early returns on failure
-- **Resource management**: Initialize in order, cleanup in reverse order
+**Naming**: `CamelCase` for functions/types, `snake_case` for variables/fields
 
-### Debug Logging
+**Debug logging** (`src/log.h`):
+- `LOG_ERROR(...)` - Always enabled
+- `LOG_SYSTEM(...)` - With `-DDEBUG_SYSTEM`
+- `LOG_INPUT(...)` - With `-DDEBUG_INPUT`
+- `LOG_TEST(...)` - With `-DDEBUG_TEST`
 
-The framework provides conditional debug macros in `log.h`:
+## Key Files
 
-- `LOG_ERROR(...)` - Always enabled, prints to stderr
-- `LOG_INPUT(...)` - Enabled with `-DDEBUG_INPUT` compile flag
-- `LOG_SYSTEM(...)` - Enabled with `-DDEBUG_SYSTEM` compile flag
-- `LOG_TEST(...)` - Enabled with `-DDEBUG_TEST` compile flag
-
-### Entity System Usage
-
-```c
-// Create entities
-struct EntityHandle player = AddEntity(&rami->entity_manager, EntityType_Player);
-struct EntityHandle enemy = AddEntity(&rami->entity_manager, EntityType_Enemy);
-
-// Access components
-struct PositionComponent* pos = GetPositionComponent(&rami->entity_manager, player);
-struct VelocityComponent* vel = GetVelocityComponent(&rami->entity_manager, player);
-struct RenderComponent* render = GetRenderComponent(&rami->entity_manager, player);
-
-// Access specific entity types
-struct Player* player_data = GetPlayer(&rami->entity_manager, player);
-struct Enemy* enemy_data = GetEnemy(&rami->entity_manager, enemy);
-
-// Delete entities
-DeleteEntity(&rami->entity_manager, player);
-```
-
-### Rendering System
-
-The Vulkan rendering system supports instanced rendering with materials and textures:
-
-**Key Structures:**
-- `VulkanContext` - Main rendering context with device, swapchain, and pipelines
-- `Mesh` - GPU vertex/index buffers with material assignment
-- `Texture` - GPU image resources with samplers
-- `PBRMaterial` - Physically-based rendering materials with texture references
-- `InstanceData` - Per-instance transform and material data (96 bytes aligned)
-
-**Capacity Limits:**
-- Meshes: 256 max (`MAX_MESHES`)
-- Textures: 256 max (`MAX_TEXTURES`)
-- Materials: 128 max (`MAX_MATERIALS`)
-- Instances per frame: 10,000 max (`MAX_INSTANCES`)
-
-**Rendering Features:**
-- Instanced rendering for efficient multi-object drawing
-- PBR material workflow (base color, metallic/roughness, normal maps)
-- Descriptor sets for material binding
-- Depth buffering for 3D rendering
-- Camera-based view/projection matrices
-
-**Asset Loading:**
-```c
-// Load glTF model
-struct GLTFModel model;
-if (LoadGLTF("path/to/model.gltf", &model)) {
-    // Model meshes, materials, and textures are now in VulkanContext
-    // Use model.mesh_indices[] to reference loaded meshes
-}
-
-// Cleanup when done
-DestroyGLTFModel(&model);
-FreeGLTFModel(&model);
-```
-
-### Game Loop Integration
-
-The main loop automatically calls:
-- `game_init()` - Called during first render to initialize entities
-- `game_update()` - Called each frame with delta time available in `rami->delta_time`
-- `game_render()` - Called each frame to set rendering state
-- `game_input()` - Called each frame to handle input
+| File | Purpose |
+|------|---------|
+| `src/rami.h/cpp` | Framework init/update/cleanup |
+| `src/game.cpp` | Cartridge registration, game entry point |
+| `src/vulkan.cpp` | Vulkan renderer (instancing, PBR materials) |
+| `src/cartridges/level_editor_cartridge.cpp` | Level editor implementation |
+| `src/core/game_manager.h` | System orchestration |
+| `src/core/component.h` | All ECS component definitions |
+| `src/level/level_data.h` | Level structure |
 
 ## Dependencies
 
-- **GLFW** (installed via Homebrew): Cross-platform windowing and input handling
-- **Vulkan SDK**: Modern graphics API for high-performance 3D rendering
-  - Includes validation layers for debugging
-  - Provides `glslc` shader compiler for SPIR-V compilation
-- **CMake**: Cross-platform build system for macOS, Linux, and Windows
-
-**Optional:**
-- **tinygltf** or **cgltf**: For glTF/glb model loading (if using asset pipeline)
-
-The project uses **Vulkan** for production-ready 3D rendering with instanced drawing, PBR materials, and texture support.
+- **GLFW** (Homebrew): Window/input
+- **Vulkan SDK**: Rendering + `glslc` shader compiler
+- **ImGui** (`external/imgui/`): Editor UI
+- **cgltf** (`external/cgltf.h`): glTF model loading
+- **stb_image** (`external/stb_image.h`): Texture loading
+- **cJSON** (`external/cjson/`): Level JSON serialization
