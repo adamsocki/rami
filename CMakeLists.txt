@@ -36,6 +36,7 @@ set(CORE_SOURCES
 # System sources
 set(SYSTEM_SOURCES
     src/systems/camera_system.cpp
+    src/systems/light_system.cpp
     src/systems/script_system.cpp
     src/systems/event_system.cpp
     src/systems/physics_system.cpp

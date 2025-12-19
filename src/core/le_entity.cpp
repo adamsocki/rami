@@ -5,7 +5,7 @@
 
 // Component compatibility table
 static int g_component_compatibility[4][Component_Count] = {
-    // Scene: Transform, Camera, Gravity, Background
+    // Scene: Transform, Camera, Gravity, Background, Light
     [Role_Scene] = {
         [0] = 1,  // Transform
         [1] = 0,  // Render
@@ -16,8 +16,9 @@ static int g_component_compatibility[4][Component_Count] = {
         [6] = 1,  // Background
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
+        [9] = 1,  // Light
     },
-    // Prop: Transform, Render, Script, Collider
+    // Prop: Transform, Render, Script, Collider, Light
     [Role_Prop] = {
         [0] = 1,  // Transform
         [1] = 1,  // Render
@@ -28,8 +29,9 @@ static int g_component_compatibility[4][Component_Count] = {
         [6] = 0,  // Background
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
+        [9] = 1,  // Light
     },
-    // Character: Transform, Render, Script, Collider
+    // Character: Transform, Render, Script, Collider, Light
     [Role_Character] = {
         [0] = 1,  // Transform
         [1] = 1,  // Render
@@ -40,6 +42,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [6] = 0,  // Background
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
+        [9] = 1,  // Light
     },
     // System: Transform, Collider (triggers), SpawnPoint, Transition
     [Role_System] = {
@@ -52,6 +55,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [6] = 0,  // Background
         [7] = 1,  // SpawnPoint
         [8] = 1,  // Transition
+        [9] = 0,  // Light
     },
 };
 
@@ -67,6 +71,7 @@ static int GetComponentIndex(enum ComponentType type) {
         case Component_Background: return 6;
         case Component_SpawnPoint: return 7;
         case Component_Transition: return 8;
+        case Component_Light: return 9;
         default: return -1;
     }
 }
@@ -343,6 +348,9 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
         case Component_Camera:
             index = AllocateCamera(arrays);
             break;
+        case Component_Light:
+            index = AllocateLight(arrays);
+            break;
         case Component_SpawnPoint:
             index = AllocateSpawnPoint(arrays);
             break;
@@ -421,6 +429,15 @@ struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct Componen
     int index = entity->component_indices[GetComponentIndex(Component_Camera)];
     if (index < 0 || index >= arrays->camera_count) return NULL;
     return &arrays->cameras[index];
+}
+
+struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+
+    int index = entity->component_indices[GetComponentIndex(Component_Light)];
+    if (index < 0 || index >= arrays->light_count) return NULL;
+    return &arrays->lights[index];
 }
 
 struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {

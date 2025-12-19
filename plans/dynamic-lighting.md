@@ -1,7 +1,8 @@
 # Dynamic Lighting System - Implementation Plan
 
 **Created:** 2025-12-18
-**Status:** Ready for Implementation
+**Last Updated:** 2025-12-19
+**Status:** Implemented
 **Complexity:** High
 
 ## Overview
@@ -19,11 +20,26 @@ Scene Lights (unlimited) → CPU Culling → Top 16 → Lighting UBO → Fragmen
 
 **Key Design Decision:** New descriptor set at set 1 for frame-global lighting data (separate from per-material set 0).
 
+## Implementation Notes (What’s In Repo)
+
+- Implemented `Component_Light` / `LightComponent` and storage (`MAX_ENTITIES` lights) with `InitLightComponent()`, `AllocateLight()`, `GetLELight()`.
+- Implemented `LightSystem` that builds a `LightingUBOData` each frame, culling to top `MAX_GPU_LIGHTS` (=16) by priority.
+- Implemented Vulkan `set = 1` lighting UBO as per-frame buffers/descriptor sets (one per `MAX_FRAMES_IN_FLIGHT`), and binds it for each pipeline pass.
+- Implemented shader loop over `lighting.light_info.x` lights; removed hardcoded light constants.
+- Implemented editor UI (Light panel + Add Component menu) and JSON load/save under `"components": { "light": ... }`.
+
+### Deviations From Original Plan
+
+- `ComponentArrays.lights[]` uses `MAX_ENTITIES` (not `MAX_SCENE_ENTITIES`) so lights can be plentiful.
+- `LightingUBOData` uses `light_info[4]` / `ivec4 light_info` (not `int light_count + padding`) to keep std140 alignment clean.
+- Vulkan uses per-frame UBOs/descriptor sets (not a single global descriptor set).
+- System registration is done in the Level Editor cartridge (`src/cartridges/level_editor_cartridge.cpp`), not `src/game.cpp` (legacy demo path).
+
 ---
 
 ## Implementation Phases
 
-### Phase 1: Component System
+### Phase 1: Component System (Implemented)
 
 **Files:**
 - [src/core/component.h](src/core/component.h)
@@ -61,7 +77,7 @@ Scene Lights (unlimited) → CPU Culling → Top 16 → Lighting UBO → Fragmen
 
 4. Add to `ComponentArrays`:
    ```c
-   struct LightComponent lights[MAX_SCENE_ENTITIES];
+   struct LightComponent lights[MAX_ENTITIES];
    int light_count;
    ```
 
@@ -71,7 +87,7 @@ Scene Lights (unlimited) → CPU Culling → Top 16 → Lighting UBO → Fragmen
 
 ---
 
-### Phase 2: Light System (NEW)
+### Phase 2: Light System (Implemented)
 
 **Files (create new):**
 - `src/systems/light_system.h`
@@ -88,8 +104,7 @@ struct GPULight {
 
 struct LightingUBOData {
     float ambient[4];     // rgb=color, a=intensity
-    int light_count;
-    int padding[3];
+    int32_t light_info[4]; // x=light_count, yzw=padding
     struct GPULight lights[16];
 };  // Total: 1056 bytes
 ```
@@ -97,13 +112,13 @@ struct LightingUBOData {
 **Culling Algorithm:**
 1. Collect all enabled LightComponent entities
 2. Compute priority: `intensity / (camera_distance + 1.0)` (directional = infinity)
-3. Sort by priority descending
-4. Take top 16, populate UBO data
-5. Set `dirty = 1` for GPU upload
+3. Cull point/spot by `range` (skip if `distance > range`)
+4. Keep top 16 by priority (no full sort required)
+5. Populate UBO data; bump `ubo_version` when data changes
 
 ---
 
-### Phase 3: Vulkan Integration
+### Phase 3: Vulkan Integration (Implemented)
 
 **File:** [src/vulkan.cpp](src/vulkan.cpp)
 
@@ -113,19 +128,20 @@ struct LightingUBOData {
    ```c
    VkDescriptorPool lighting_descriptor_pool;
    VkDescriptorSetLayout lighting_descriptor_set_layout;
-   VkDescriptorSet lighting_descriptor_set;
-   VkBuffer lighting_uniform_buffer;
-   VkDeviceMemory lighting_uniform_memory;
-   void* lighting_ubo_mapped;
+   VkDescriptorSet lighting_descriptor_sets[MAX_FRAMES_IN_FLIGHT];
+   VkBuffer lighting_uniform_buffers[MAX_FRAMES_IN_FLIGHT];
+   VkDeviceMemory lighting_uniform_memories[MAX_FRAMES_IN_FLIGHT];
+   void* lighting_ubo_mapped[MAX_FRAMES_IN_FLIGHT];
+   uint32_t lighting_ubo_uploaded_version[MAX_FRAMES_IN_FLIGHT];
    ```
 
 2. Create `create_lighting_descriptor_set_layout()`:
    - 1 binding: UBO at binding 0, fragment stage
 
 3. Create `create_lighting_descriptors()`:
-   - Pool for 1 UBO descriptor
-   - Allocate and update descriptor set
-   - Create 1056-byte buffer, persistently mapped
+   - Pool for `MAX_FRAMES_IN_FLIGHT` UBO descriptors
+   - Allocate and update descriptor sets (one per frame)
+   - Create `sizeof(LightingUBOData)` buffers, persistently mapped
 
 4. Modify pipeline layout (line ~1157):
    ```c
@@ -136,18 +152,18 @@ struct LightingUBOData {
    pipeline_layout_info.setLayoutCount = 2;
    ```
 
-5. Bind lighting set in DrawFrame (line ~1728):
+5. Bind lighting set during rendering (set = 1):
    ```c
-   vkCmdBindDescriptorSets(..., 1, 1, &vk_ctx->lighting_descriptor_set, ...);
+   vkCmdBindDescriptorSets(..., 1, 1, &vk_ctx->lighting_descriptor_sets[frame], ...);
    ```
 
-6. Add `UpdateLightingUBO()` function
+6. Add `update_lighting_ubo(frame_index)` that uploads when `GetLightingUBOVersion()` changes
 
 7. Add cleanup for lighting resources
 
 ---
 
-### Phase 4: Shader Modifications
+### Phase 4: Shader Modifications (Implemented)
 
 **File:** [shaders/frag.glsl](shaders/frag.glsl)
 
@@ -169,8 +185,7 @@ struct LightingUBOData {
    };
    layout(set = 1, binding = 0) uniform LightingData {
        vec4 ambient;
-       int light_count;
-       int padding[3];
+       ivec4 light_info;  // x = light_count
        Light lights[MAX_LIGHTS];
    } lighting;
    ```
@@ -183,7 +198,7 @@ struct LightingUBOData {
    ```glsl
    vec3 ambient = lighting.ambient.rgb * lighting.ambient.a * albedo;
    vec3 Lo = vec3(0.0);
-   for (int i = 0; i < lighting.light_count && i < MAX_LIGHTS; i++) {
+   for (int i = 0; i < lighting.light_info.x && i < MAX_LIGHTS; i++) {
        if (lighting.lights[i].params.w > 0.5) {
            Lo += CalculateLightContribution(lighting.lights[i], ...);
        }
@@ -193,18 +208,18 @@ struct LightingUBOData {
 
 5. Recompile shader:
    ```bash
-   glslc -fshader-stage=fragment frag.glsl -o frag.spv
+   glslc -fshader-stage=fragment shaders/frag.glsl -o shaders/frag.spv
    ```
 
 ---
 
-### Phase 5: Editor Integration
+### Phase 5: Editor Integration (Implemented)
 
 **File:** [src/editor/editor_ui.cpp](src/editor/editor_ui.cpp)
 
 **Changes:**
 
-1. Add Light property panel (after Camera, ~line 750):
+1. Add Light property panel (after Camera):
    - Type dropdown (Directional/Point/Spot)
    - Color picker
    - Intensity slider
@@ -212,7 +227,7 @@ struct LightingUBOData {
    - Cone angles (spot only)
    - Enabled checkbox
 
-2. Add to "Add Component" menu (~line 890, Rendering section):
+2. Add to "Add Component" menu (Rendering section):
    ```c
    if (ImGui::MenuItem("Light")) {
        EditorAddComponent(g_editor_state.selected, Component_Light);
@@ -221,7 +236,7 @@ struct LightingUBOData {
 
 ---
 
-### Phase 6: JSON Serialization
+### Phase 6: JSON Serialization (Implemented)
 
 **Files:**
 - [src/level/level_loader.cpp](src/level/level_loader.cpp)
@@ -236,15 +251,15 @@ struct LightingUBOData {
 
 ---
 
-### Phase 7: System Registration
+### Phase 7: System Registration (Implemented)
 
-**File:** [src/game.cpp](src/game.cpp)
+**File:** [src/cartridges/level_editor_cartridge.cpp](src/cartridges/level_editor_cartridge.cpp)
 
 **Changes:**
 
-1. `#include "systems/light_system.h"`
-2. Call `RegisterLightSystem(&rami->game_manager)`
-3. Before DrawFrame: upload lighting UBO if dirty
+1. `#include "../systems/light_system.h"`
+2. Call `RegisterLightSystem(&g_game_manager)` during cartridge init
+3. Set `g_light_system.level = &g_level_data`
 
 ---
 
@@ -260,12 +275,14 @@ struct LightingUBOData {
 | `src/editor/editor_ui.cpp` | Light property panel, Add Component menu |
 | `src/level/level_loader.cpp` | ParseLightComponent |
 | `src/level/level_saver.cpp` | SerializeLight |
+| `src/cartridges/level_editor_cartridge.cpp` | Register + wire LightSystem |
+| `CMakeLists.txt` | Add `light_system.cpp` to build |
 
 ---
 
 ## Testing Checklist
 
-- [ ] Build succeeds with shader recompile
+- [x] Build succeeds with shader recompile
 - [ ] Scene renders with ambient only (0 lights)
 - [ ] Directional light illuminates all surfaces
 - [ ] Point light attenuates with distance

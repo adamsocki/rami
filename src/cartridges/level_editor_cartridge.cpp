@@ -6,6 +6,7 @@
 #include "../level/level_data.h"
 #include "../level/world_graph.h"
 #include "../systems/camera_system.h"
+#include "../systems/light_system.h"
 #include "../systems/script_system.h"
 #include "../systems/event_system.h"
 #include "../systems/physics_system.h"
@@ -48,6 +49,7 @@ void LevelEditorCartridgeInit(void) {
     
     // Register systems
     RegisterCameraSystem(&g_game_manager);
+    RegisterLightSystem(&g_game_manager);
     RegisterScriptSystem(&g_game_manager);
     RegisterPhysicsSystem(&g_game_manager);
     RegisterEventSystem(&g_game_manager);
@@ -79,6 +81,9 @@ void LevelEditorCartridgeInit(void) {
     // Link camera system to level
     g_camera_system.level = &g_level_data;
     
+    // Link light system to level
+    g_light_system.level = &g_level_data;
+
     // Link script system to level
     g_script_system.level = &g_level_data;
     
@@ -191,17 +196,16 @@ void LevelEditorCartridgeInput(void) {
     // Editor-specific input
     if (IsEditorActive()) {
         // Tool shortcuts
-        if (glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS) {
+        if (glfwGetKey(rami->window, GLFW_KEY_1) == GLFW_PRESS) {
             SetEditorTool(Tool_Select);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS && 
-            !glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL)) {
+        if (glfwGetKey(rami->window, GLFW_KEY_2) == GLFW_PRESS) {
             SetEditorTool(Tool_Move);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS) {
+        if (glfwGetKey(rami->window, GLFW_KEY_3) == GLFW_PRESS) {
             SetEditorTool(Tool_Rotate);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_R) == GLFW_PRESS) {
+        if (glfwGetKey(rami->window, GLFW_KEY_4) == GLFW_PRESS) {
             SetEditorTool(Tool_Scale);
         }
         
@@ -316,8 +320,8 @@ void LevelEditorCartridgeInput(void) {
             int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
             int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
             int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-            int up = glfwGetKey(rami->window, GLFW_KEY_C) == GLFW_PRESS;
-            int down = glfwGetKey(rami->window, GLFW_KEY_V) == GLFW_PRESS;
+            int up = glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
+            int down = glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
             
             // Only move camera if right mouse is held or tool is not Move
             if (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move) {
@@ -360,8 +364,8 @@ void LevelEditorCartridgeInput(void) {
         int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
         int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
         int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-        int up = glfwGetKey(rami->window, GLFW_KEY_C) == GLFW_PRESS;
-        int down = glfwGetKey(rami->window, GLFW_KEY_V) == GLFW_PRESS;
+        int up = glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
+        int down = glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
 
         MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
         

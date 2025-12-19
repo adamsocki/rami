@@ -33,10 +33,10 @@ static const char* GetRoleName(enum EntityRole role) {
 // Helper to get tool name
 static const char* GetToolName(enum EditorTool tool) {
     switch (tool) {
-        case Tool_Select: return "Select (Q)";
-        case Tool_Move: return "Move (W)";
-        case Tool_Rotate: return "Rotate (E)";
-        case Tool_Scale: return "Scale (R)";
+        case Tool_Select: return "Select (1)";
+        case Tool_Move: return "Move (2)";
+        case Tool_Rotate: return "Rotate (3)";
+        case Tool_Scale: return "Scale (4)";
         default: return "Unknown";
     }
 }
@@ -577,7 +577,61 @@ void RenderPropertyPanel(void) {
                 if (changed) MarkLevelDirty();
             }
         }
-        
+
+        // Light component
+        if (entity->component_mask & Component_Light) {
+            struct LightComponent* light = GetLELight(
+                &g_editor_state.level->entity_table,
+                &g_editor_state.level->components,
+                g_editor_state.selected
+            );
+
+            if (light && ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+                bool changed = false;
+
+                const char* types[] = { "Directional", "Point", "Spot" };
+                int current_type = (int)light->type;
+                if (ImGui::Combo("Type", &current_type, types, 3)) {
+                    light->type = (enum LightType)current_type;
+                    changed = true;
+                }
+
+                changed |= ImGui::ColorEdit3("Color", light->color);
+                changed |= ImGui::DragFloat("Intensity", &light->intensity, 0.1f, 0.0f, 100.0f);
+
+                if (light->type != LightType_Directional) {
+                    changed |= ImGui::DragFloat("Range", &light->range, 0.1f, 0.0f, 1000.0f);
+                    changed |= ImGui::DragFloat("Falloff", &light->falloff, 0.1f, 0.0f, 16.0f);
+                }
+
+                if (light->type == LightType_Spot) {
+                    const float RAD_TO_DEG = 57.2957795f;
+                    const float DEG_TO_RAD = 0.0174532925f;
+
+                    float inner_deg = light->inner_cone_angle * RAD_TO_DEG;
+                    float outer_deg = light->outer_cone_angle * RAD_TO_DEG;
+
+                    bool cone_changed = false;
+                    cone_changed |= ImGui::DragFloat("Inner Cone (deg)", &inner_deg, 1.0f, 0.0f, 89.0f);
+                    cone_changed |= ImGui::DragFloat("Outer Cone (deg)", &outer_deg, 1.0f, 0.0f, 89.0f);
+                    if (cone_changed) {
+                        if (inner_deg > outer_deg) inner_deg = outer_deg;
+                        light->inner_cone_angle = inner_deg * DEG_TO_RAD;
+                        light->outer_cone_angle = outer_deg * DEG_TO_RAD;
+                        changed = true;
+                    }
+                }
+
+                bool enabled = light->enabled != 0;
+                if (ImGui::Checkbox("Enabled", &enabled)) {
+                    light->enabled = enabled ? 1 : 0;
+                    changed = true;
+                }
+
+                if (changed) MarkLevelDirty();
+            }
+        }
+
         // Script component
         if (entity->component_mask & Component_Script) {
             struct ScriptComponent* script = GetLEScript(
@@ -889,6 +943,12 @@ void RenderPropertyPanel(void) {
                         EditorAddComponent(g_editor_state.selected, Component_Camera);
                     }
                 }
+                if (!(entity->component_mask & Component_Light) &&
+                    IsComponentValidForRole(entity->role, Component_Light)) {
+                    if (ImGui::MenuItem("Light")) {
+                        EditorAddComponent(g_editor_state.selected, Component_Light);
+                    }
+                }
                 ImGui::EndMenu();
             }
             
@@ -1154,6 +1214,7 @@ void RenderDebugPanel(void) {
             ImGui::Checkbox("Show Entity Markers", (bool*)&g_debug_render.show_entity_markers);
             ImGui::Checkbox("Show Bounding Boxes", (bool*)&g_debug_render.show_bounding_boxes);
             ImGui::Checkbox("Show Camera Frustum", (bool*)&g_debug_render.show_camera_frustum);
+            ImGui::Checkbox("Show Light Gizmos", (bool*)&g_debug_render.show_light_gizmos);
 
             ImGui::Separator();
             ImGui::DragFloat("Grid Size", &g_debug_render.grid_size, 1.0f, 1.0f, 100.0f);

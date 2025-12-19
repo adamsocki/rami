@@ -44,6 +44,7 @@ void InitEditorState(void) {
     g_debug_render.show_entity_markers = 0;
     g_debug_render.show_bounding_boxes = 0;
     g_debug_render.show_camera_frustum = 0;
+    g_debug_render.show_light_gizmos = 0;
     g_debug_render.grid_size = 20.0f;       // 20x20 units
     g_debug_render.grid_spacing = 1.0f;     // 1 unit between lines
 

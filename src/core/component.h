@@ -22,8 +22,9 @@ enum ComponentType {
     Component_Background = (1 << 6),
     Component_SpawnPoint = (1 << 7),
     Component_Transition = (1 << 8),
+    Component_Light = (1 << 9),
     
-    Component_Count = 9
+    Component_Count = 10
 };
 
 // Component category for editor grouping
@@ -155,6 +156,26 @@ struct BackgroundComponent {
     int use_skybox;
 };
 
+// Light types
+enum LightType {
+    LightType_Directional,
+    LightType_Point,
+    LightType_Spot
+};
+
+// Light component
+struct LightComponent {
+    struct ComponentHeader header;
+    enum LightType type;
+    float color[3];
+    float intensity;
+    float range;              // point/spot only
+    float inner_cone_angle;   // spot only (radians)
+    float outer_cone_angle;   // spot only (radians)
+    float falloff;
+    int enabled;
+};
+
 // Spawn point component
 struct SpawnPointComponent {
     struct ComponentHeader header;
@@ -176,6 +197,7 @@ struct ComponentArrays {
     struct LERenderComponent renders[MAX_ENTITIES];
     struct ScriptComponent scripts[MAX_ENTITIES];
     struct ColliderComponent colliders[MAX_ENTITIES];
+    struct LightComponent lights[MAX_ENTITIES];
     struct CameraComponent cameras[MAX_SCENE_ENTITIES];
     struct GravityComponent gravity;         // Singleton
     struct BackgroundComponent background;   // Singleton
@@ -186,6 +208,7 @@ struct ComponentArrays {
     int render_count;
     int script_count;
     int collider_count;
+    int light_count;
     int camera_count;
     int spawn_point_count;
     int transition_count;
@@ -201,12 +224,14 @@ void InitRenderComponent(struct LERenderComponent* comp);
 void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
+void InitLightComponent(struct LightComponent* comp);
 
 // Get component index (returns -1 if array full)
 int AllocateTransform(struct ComponentArrays* arrays);
 int AllocateRender(struct ComponentArrays* arrays);
 int AllocateScript(struct ComponentArrays* arrays);
 int AllocateCollider(struct ComponentArrays* arrays);
+int AllocateLight(struct ComponentArrays* arrays);
 int AllocateCamera(struct ComponentArrays* arrays);
 int AllocateSpawnPoint(struct ComponentArrays* arrays);
 int AllocateTransition(struct ComponentArrays* arrays);

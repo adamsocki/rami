@@ -56,6 +56,14 @@ static enum ColliderType ParseColliderType(const char* type_str) {
     return Collider_Box;
 }
 
+// Helper to parse light type
+static enum LightType ParseLightType(const char* type_str) {
+    if (strcmp(type_str, "directional") == 0) return LightType_Directional;
+    if (strcmp(type_str, "point") == 0) return LightType_Point;
+    if (strcmp(type_str, "spot") == 0) return LightType_Spot;
+    return LightType_Point;
+}
+
 // Parse vec3 from JSON array
 static void ParseVec3(cJSON* arr, float* out) {
     if (!arr || !cJSON_IsArray(arr)) return;
@@ -159,6 +167,31 @@ static void ParseCameraComponent(cJSON* json, struct CameraComponent* comp) {
     if (is_active && cJSON_IsBool(is_active)) comp->is_active = cJSON_IsTrue(is_active);
 }
 
+// Parse light component
+static void ParseLightComponent(cJSON* json, struct LightComponent* comp) {
+    if (!json || !comp) return;
+
+    cJSON* type = cJSON_GetObjectItem(json, "type");
+    cJSON* color = cJSON_GetObjectItem(json, "color");
+    cJSON* intensity = cJSON_GetObjectItem(json, "intensity");
+    cJSON* range = cJSON_GetObjectItem(json, "range");
+    cJSON* inner = cJSON_GetObjectItem(json, "inner_cone_angle");
+    cJSON* outer = cJSON_GetObjectItem(json, "outer_cone_angle");
+    cJSON* falloff = cJSON_GetObjectItem(json, "falloff");
+    cJSON* enabled = cJSON_GetObjectItem(json, "enabled");
+
+    if (type && cJSON_IsString(type)) {
+        comp->type = ParseLightType(type->valuestring);
+    }
+    if (color) ParseVec3(color, comp->color);
+    if (intensity && cJSON_IsNumber(intensity)) comp->intensity = (float)intensity->valuedouble;
+    if (range && cJSON_IsNumber(range)) comp->range = (float)range->valuedouble;
+    if (inner && cJSON_IsNumber(inner)) comp->inner_cone_angle = (float)inner->valuedouble;
+    if (outer && cJSON_IsNumber(outer)) comp->outer_cone_angle = (float)outer->valuedouble;
+    if (falloff && cJSON_IsNumber(falloff)) comp->falloff = (float)falloff->valuedouble;
+    if (enabled && cJSON_IsBool(enabled)) comp->enabled = cJSON_IsTrue(enabled);
+}
+
 // Parse script component
 static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp) {
     if (!json || !comp) return;
@@ -245,6 +278,14 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
             AddLEComponent(&level->entity_table, &level->components, handle, Component_Camera);
             struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
             if (comp) ParseCameraComponent(camera, comp);
+        }
+
+        // Light
+        cJSON* light = cJSON_GetObjectItem(components, "light");
+        if (light) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_Light);
+            struct LightComponent* comp = GetLELight(&level->entity_table, &level->components, handle);
+            if (comp) ParseLightComponent(light, comp);
         }
         
         // Script

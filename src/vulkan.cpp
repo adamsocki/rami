@@ -14,6 +14,7 @@
 #include "editor/editor_state.h"
 #include "editor/debug_render.h"
 #include "systems/camera_system.h"
+#include "systems/light_system.h"
 #include "core/model_cache.h"
 
 // Cube vertices with position, normal, UV, and color
@@ -78,6 +79,159 @@ static const char* device_extensions[] = {
     VK_KHR_SWAPCHAIN_EXTENSION_NAME
 };
 
+static void normalize_or_default(float* v, const float* fallback) {
+    float len2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    if (len2 > 0.000001f) {
+        float inv_len = 1.0f / sqrtf(len2);
+        v[0] *= inv_len;
+        v[1] *= inv_len;
+        v[2] *= inv_len;
+    } else {
+        v[0] = fallback[0];
+        v[1] = fallback[1];
+        v[2] = fallback[2];
+    }
+}
+
+static void rotation_to_forward(const float* rotation, float* out_dir) {
+    if (!rotation || !out_dir) return;
+
+    float pitch = rotation[0];
+    float yaw = rotation[1];
+
+    out_dir[0] = cosf(yaw) * cosf(pitch);
+    out_dir[1] = sinf(pitch);
+    out_dir[2] = sinf(yaw) * cosf(pitch);
+
+    {
+        float fallback[3] = {0.0f, -1.0f, 0.0f};
+        normalize_or_default(out_dir, fallback);
+    }
+}
+
+static void build_light_basis(const float* forward, float* right, float* up) {
+    float world_up[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(Vec3Dot(forward, world_up)) > 0.9f) {
+        world_up[0] = 1.0f;
+        world_up[1] = 0.0f;
+        world_up[2] = 0.0f;
+    }
+
+    Vec3Cross(world_up, forward, right);
+    {
+        float fallback[3] = {1.0f, 0.0f, 0.0f};
+        normalize_or_default(right, fallback);
+    }
+
+    Vec3Cross(forward, right, up);
+    {
+        float fallback[3] = {0.0f, 1.0f, 0.0f};
+        normalize_or_default(up, fallback);
+    }
+}
+
+static void add_debug_cone(const float* origin, const float* forward, float range, float angle, const float* color) {
+    if (!origin || !forward || !color) return;
+    if (range <= 0.0f || angle <= 0.0001f) return;
+
+    float radius = range * tanf(angle);
+    if (radius <= 0.0001f) return;
+
+    float right[3];
+    float up[3];
+    build_light_basis(forward, right, up);
+
+    float base[3] = {
+        origin[0] + forward[0] * range,
+        origin[1] + forward[1] * range,
+        origin[2] + forward[2] * range
+    };
+
+    int segments = 12;
+    float two_pi = 6.28318f;
+    for (int i = 0; i < segments; i++) {
+        float a0 = two_pi * (float)i / (float)segments;
+        float a1 = two_pi * (float)(i + 1) / (float)segments;
+
+        float p0[3] = {
+            base[0] + right[0] * cosf(a0) * radius + up[0] * sinf(a0) * radius,
+            base[1] + right[1] * cosf(a0) * radius + up[1] * sinf(a0) * radius,
+            base[2] + right[2] * cosf(a0) * radius + up[2] * sinf(a0) * radius
+        };
+        float p1[3] = {
+            base[0] + right[0] * cosf(a1) * radius + up[0] * sinf(a1) * radius,
+            base[1] + right[1] * cosf(a1) * radius + up[1] * sinf(a1) * radius,
+            base[2] + right[2] * cosf(a1) * radius + up[2] * sinf(a1) * radius
+        };
+
+        AddDebugLine(origin, p0, color);
+        AddDebugLine(p0, p1, color);
+    }
+}
+
+static void add_light_gizmo(const struct LightComponent* light, const struct TransformComponent* transform) {
+    if (!light || !transform) return;
+
+    float pos[3] = {transform->position[0], transform->position[1], transform->position[2]};
+    float color[3] = {light->color[0], light->color[1], light->color[2]};
+    if (!light->enabled) {
+        color[0] = 0.3f;
+        color[1] = 0.3f;
+        color[2] = 0.3f;
+    }
+
+    AddDebugSphere(pos, 0.15f, color, 8);
+
+    if (light->type == LightType_Point) {
+        if (light->range > 0.0f) {
+            AddDebugSphere(pos, light->range, color, 16);
+        }
+        return;
+    }
+
+    float dir[3] = {0.0f, -1.0f, 0.0f};
+    rotation_to_forward(transform->rotation, dir);
+
+    float axis_len = (light->type == LightType_Directional) ? 2.5f : 1.5f;
+    float tip[3] = {
+        pos[0] + dir[0] * axis_len,
+        pos[1] + dir[1] * axis_len,
+        pos[2] + dir[2] * axis_len
+    };
+    AddDebugLine(pos, tip, color);
+
+    if (light->type == LightType_Spot && light->range > 0.0f) {
+        add_debug_cone(pos, dir, light->range, light->outer_cone_angle, color);
+        if (light->inner_cone_angle > 0.0f) {
+            float inner_color[3] = {color[0] * 0.6f, color[1] * 0.6f, color[2] * 0.6f};
+            add_debug_cone(pos, dir, light->range, light->inner_cone_angle, inner_color);
+        }
+    }
+}
+
+struct LightDebugContext {
+    struct LevelData* level;
+};
+
+static void add_light_debug_iter(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
+    (void)entity;
+    struct LightDebugContext* ctx = (struct LightDebugContext*)user_data;
+    if (!ctx || !ctx->level) return;
+
+    struct LightComponent* light = GetLELight(&ctx->level->entity_table, &ctx->level->components, handle);
+    struct TransformComponent* transform = GetLETransform(&ctx->level->entity_table, &ctx->level->components, handle);
+    if (!light || !transform) return;
+
+    add_light_gizmo(light, transform);
+}
+
+static void add_light_debug_gizmos(struct LevelData* level) {
+    if (!level) return;
+    struct LightDebugContext ctx;
+    ctx.level = level;
+    IterateLEEntitiesWithComponent(&level->entity_table, Component_Light, add_light_debug_iter, &ctx);
+}
+
 // Forward declarations
 static void create_vertex_buffer(void);
 static void create_index_buffer(void);
@@ -85,10 +239,13 @@ static uint32_t find_memory_type(uint32_t type_filter, VkMemoryPropertyFlags pro
 static VkFormat find_supported_format(const VkFormat* candidates, uint32_t candidate_count, VkImageTiling tiling, VkFormatFeatureFlags features);
 static VkFormat find_depth_format(void);
 static void create_descriptor_set_layout(void);
+static void create_lighting_descriptor_set_layout(void);
 static void create_descriptor_pool(void);
 static void create_default_textures(void);
 static void create_default_descriptor_set(void);
+static void create_lighting_descriptors(void);
 static void create_instance_buffer(void);
+static void update_lighting_ubo(uint32_t frame_index);
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
     VkDebugUtilsMessageSeverityFlagBitsEXT message_severity,
@@ -730,6 +887,27 @@ static void create_descriptor_set_layout() {
     LOG_SYSTEM("Created material descriptor set layout\n");
 }
 
+static void create_lighting_descriptor_set_layout() {
+    VkDescriptorSetLayoutBinding binding = {};
+    binding.binding = 0;
+    binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    binding.descriptorCount = 1;
+    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    binding.pImmutableSamplers = NULL;
+
+    VkDescriptorSetLayoutCreateInfo layout_info = {};
+    layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layout_info.bindingCount = 1;
+    layout_info.pBindings = &binding;
+
+    if (vkCreateDescriptorSetLayout(vk_ctx->device, &layout_info, NULL, &vk_ctx->lighting_descriptor_set_layout) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create lighting descriptor set layout\n");
+        return;
+    }
+
+    LOG_SYSTEM("Created lighting descriptor set layout\n");
+}
+
 static void create_descriptor_pool() {
     // Pool sizes for material textures (3 samplers + 1 UBO per material)
     VkDescriptorPoolSize pool_sizes[2];
@@ -748,6 +926,86 @@ static void create_descriptor_pool() {
         fprintf(stderr, "Failed to create descriptor pool\n");
     }
     LOG_SYSTEM("Created descriptor pool for %d materials\n", MAX_MATERIALS);
+}
+
+static void create_lighting_descriptors() {
+    VkDeviceSize buffer_size = sizeof(struct LightingUBOData);
+
+    // Descriptor pool for per-frame lighting UBOs
+    VkDescriptorPoolSize pool_size = {};
+    pool_size.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    pool_size.descriptorCount = MAX_FRAMES_IN_FLIGHT;
+
+    VkDescriptorPoolCreateInfo pool_info = {};
+    pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pool_info.poolSizeCount = 1;
+    pool_info.pPoolSizes = &pool_size;
+    pool_info.maxSets = MAX_FRAMES_IN_FLIGHT;
+
+    if (vkCreateDescriptorPool(vk_ctx->device, &pool_info, NULL, &vk_ctx->lighting_descriptor_pool) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create lighting descriptor pool\n");
+        return;
+    }
+
+    // Allocate per-frame descriptor sets (set 1)
+    VkDescriptorSetLayout layouts[MAX_FRAMES_IN_FLIGHT];
+    for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        layouts[i] = vk_ctx->lighting_descriptor_set_layout;
+    }
+
+    VkDescriptorSetAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc_info.descriptorPool = vk_ctx->lighting_descriptor_pool;
+    alloc_info.descriptorSetCount = MAX_FRAMES_IN_FLIGHT;
+    alloc_info.pSetLayouts = layouts;
+
+    if (vkAllocateDescriptorSets(vk_ctx->device, &alloc_info, vk_ctx->lighting_descriptor_sets) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate lighting descriptor sets\n");
+        return;
+    }
+
+    // Create per-frame uniform buffers and write descriptors
+    for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        CreateBuffer(buffer_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                     &vk_ctx->lighting_uniform_buffers[i], &vk_ctx->lighting_uniform_memories[i]);
+
+        if (vk_ctx->lighting_uniform_memories[i] == VK_NULL_HANDLE) {
+            fprintf(stderr, "Failed to create lighting uniform buffer memory\n");
+            return;
+        }
+
+        if (vkMapMemory(vk_ctx->device, vk_ctx->lighting_uniform_memories[i], 0, buffer_size, 0,
+                        &vk_ctx->lighting_ubo_mapped[i]) != VK_SUCCESS) {
+            fprintf(stderr, "Failed to map lighting uniform memory\n");
+            vk_ctx->lighting_ubo_mapped[i] = NULL;
+            return;
+        }
+
+        const struct LightingUBOData* init_data = GetLightingUBOData();
+        if (init_data && vk_ctx->lighting_ubo_mapped[i]) {
+            memcpy(vk_ctx->lighting_ubo_mapped[i], init_data, sizeof(struct LightingUBOData));
+        }
+        vk_ctx->lighting_ubo_uploaded_version[i] = GetLightingUBOVersion();
+
+        VkDescriptorBufferInfo buffer_info = {};
+        buffer_info.buffer = vk_ctx->lighting_uniform_buffers[i];
+        buffer_info.offset = 0;
+        buffer_info.range = buffer_size;
+
+        VkWriteDescriptorSet write = {};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = vk_ctx->lighting_descriptor_sets[i];
+        write.dstBinding = 0;
+        write.dstArrayElement = 0;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        write.descriptorCount = 1;
+        write.pBufferInfo = &buffer_info;
+
+        vkUpdateDescriptorSets(vk_ctx->device, 1, &write, 0, NULL);
+    }
+
+    LOG_SYSTEM("Created lighting UBO buffers and descriptors (%d frames)\n", MAX_FRAMES_IN_FLIGHT);
 }
 
 static void create_default_textures() {
@@ -1156,8 +1414,12 @@ static void create_graphics_pipeline() {
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {};
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipeline_layout_info.setLayoutCount = 1;
-    pipeline_layout_info.pSetLayouts = &vk_ctx->material_descriptor_set_layout;
+    VkDescriptorSetLayout set_layouts[2] = {
+        vk_ctx->material_descriptor_set_layout,  // set 0
+        vk_ctx->lighting_descriptor_set_layout   // set 1
+    };
+    pipeline_layout_info.setLayoutCount = 2;
+    pipeline_layout_info.pSetLayouts = set_layouts;
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges = &push_range;
 
@@ -1280,6 +1542,23 @@ static void create_sync_objects() {
     }
 }
 
+static void update_lighting_ubo(uint32_t frame_index) {
+    if (!vk_ctx) return;
+    if (frame_index >= MAX_FRAMES_IN_FLIGHT) return;
+    if (!vk_ctx->lighting_ubo_mapped[frame_index]) return;
+
+    uint32_t version = GetLightingUBOVersion();
+    if (vk_ctx->lighting_ubo_uploaded_version[frame_index] == version) {
+        return;
+    }
+
+    const struct LightingUBOData* data = GetLightingUBOData();
+    if (!data) return;
+
+    memcpy(vk_ctx->lighting_ubo_mapped[frame_index], data, sizeof(struct LightingUBOData));
+    vk_ctx->lighting_ubo_uploaded_version[frame_index] = version;
+}
+
 int InitVulkan(GLFWwindow* window, int width, int height) {
     vk_ctx = (struct VulkanContext*)malloc(sizeof(struct VulkanContext));
     if (!vk_ctx) {
@@ -1310,9 +1589,11 @@ int InitVulkan(GLFWwindow* window, int width, int height) {
     create_render_pass();
     create_command_pool();
     create_descriptor_set_layout();
+    create_lighting_descriptor_set_layout();
     create_descriptor_pool();
     create_default_textures();
     create_default_descriptor_set();
+    create_lighting_descriptors();
     create_instance_buffer();
     create_graphics_pipeline();
     create_depth_resources();
@@ -1419,6 +1700,31 @@ void CleanupVulkan() {
         vkFreeMemory(vk_ctx->device, vk_ctx->instance_buffer_memory, NULL);
     }
     
+    // Cleanup lighting UBO resources
+    for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        if (vk_ctx->lighting_uniform_memories[i] != VK_NULL_HANDLE && vk_ctx->lighting_ubo_mapped[i]) {
+            vkUnmapMemory(vk_ctx->device, vk_ctx->lighting_uniform_memories[i]);
+            vk_ctx->lighting_ubo_mapped[i] = NULL;
+        }
+        if (vk_ctx->lighting_uniform_buffers[i] != VK_NULL_HANDLE) {
+            vkDestroyBuffer(vk_ctx->device, vk_ctx->lighting_uniform_buffers[i], NULL);
+            vk_ctx->lighting_uniform_buffers[i] = VK_NULL_HANDLE;
+        }
+        if (vk_ctx->lighting_uniform_memories[i] != VK_NULL_HANDLE) {
+            vkFreeMemory(vk_ctx->device, vk_ctx->lighting_uniform_memories[i], NULL);
+            vk_ctx->lighting_uniform_memories[i] = VK_NULL_HANDLE;
+        }
+        vk_ctx->lighting_ubo_uploaded_version[i] = 0;
+    }
+    if (vk_ctx->lighting_descriptor_pool != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(vk_ctx->device, vk_ctx->lighting_descriptor_pool, NULL);
+        vk_ctx->lighting_descriptor_pool = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->lighting_descriptor_set_layout != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(vk_ctx->device, vk_ctx->lighting_descriptor_set_layout, NULL);
+        vk_ctx->lighting_descriptor_set_layout = VK_NULL_HANDLE;
+    }
+
     // Cleanup descriptor pool and layout
     if (vk_ctx->descriptor_pool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(vk_ctx->device, vk_ctx->descriptor_pool, NULL);
@@ -1727,6 +2033,12 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
             if (pipeline == VK_NULL_HANDLE) continue;
             vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
+            VkDescriptorSet lighting_set = vk_ctx->lighting_descriptor_sets[vk_ctx->current_frame];
+            if (lighting_set != VK_NULL_HANDLE) {
+                vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        vk_ctx->pipeline_layout, 1, 1, &lighting_set, 0, NULL);
+            }
+
             // Draw instance batches (instances are sorted by mesh_index in EndInstanceBatch)
             for (uint32_t batch_idx = 0; batch_idx < g_batch_count; batch_idx++) {
                 struct MeshBatch* batch = &g_batches[batch_idx];
@@ -1789,6 +2101,9 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
             float origin[3] = {0.0f, 0.0f, 0.0f};
             AddDebugAxes(origin, 5.0f);
         }
+        if (g_debug_render.show_light_gizmos && g_editor_state.level) {
+            add_light_debug_gizmos(g_editor_state.level);
+        }
         // Render level camera frustum when using editor camera
         if (g_debug_render.show_camera_frustum && g_camera_system.use_editor_camera) {
             mat4 level_view, level_proj;
@@ -1816,6 +2131,8 @@ void DrawFrame() {
     if (!vk_ctx) return;
 
     vkWaitForFences(vk_ctx->device, 1, &vk_ctx->in_flight_fences[vk_ctx->current_frame], VK_TRUE, UINT64_MAX);
+
+    update_lighting_ubo(vk_ctx->current_frame);
 
     uint32_t image_index;
     VkResult acquire_result = vkAcquireNextImageKHR(vk_ctx->device, vk_ctx->swapchain, UINT64_MAX, 

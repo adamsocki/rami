@@ -125,6 +125,15 @@ struct VulkanContext {
     VkBuffer default_material_uniform_buffer;
     VkDeviceMemory default_material_uniform_memory;
 
+    // Lighting UBO (frame-global, set 1)
+    VkDescriptorPool lighting_descriptor_pool;
+    VkDescriptorSetLayout lighting_descriptor_set_layout;
+    VkDescriptorSet lighting_descriptor_sets[MAX_FRAMES_IN_FLIGHT];
+    VkBuffer lighting_uniform_buffers[MAX_FRAMES_IN_FLIGHT];
+    VkDeviceMemory lighting_uniform_memories[MAX_FRAMES_IN_FLIGHT];
+    void* lighting_ubo_mapped[MAX_FRAMES_IN_FLIGHT];
+    uint32_t lighting_ubo_uploaded_version[MAX_FRAMES_IN_FLIGHT];
+
     // Instance buffer for batched rendering
     VkBuffer instance_buffer;
     VkDeviceMemory instance_buffer_memory;

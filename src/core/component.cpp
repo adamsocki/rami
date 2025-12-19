@@ -34,6 +34,7 @@ void ClearComponentArrays(struct ComponentArrays* arrays) {
     arrays->render_count = 0;
     arrays->script_count = 0;
     arrays->collider_count = 0;
+    arrays->light_count = 0;
     arrays->camera_count = 0;
     arrays->spawn_point_count = 0;
     arrays->transition_count = 0;
@@ -152,6 +153,26 @@ void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode) {
     }
 }
 
+void InitLightComponent(struct LightComponent* comp) {
+    if (!comp) return;
+
+    memset(comp, 0, sizeof(struct LightComponent));
+    comp->header.type = Component_Light;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+
+    comp->type = LightType_Point;
+    comp->color[0] = 1.0f;
+    comp->color[1] = 1.0f;
+    comp->color[2] = 1.0f;
+    comp->intensity = 2.0f;
+    comp->range = 10.0f;
+    comp->inner_cone_angle = 0.4f;
+    comp->outer_cone_angle = 0.7f;
+    comp->falloff = 2.0f;
+    comp->enabled = 1;
+}
+
 int AllocateTransform(struct ComponentArrays* arrays) {
     if (!arrays || arrays->transform_count >= MAX_ENTITIES) return -1;
     
@@ -185,6 +206,15 @@ int AllocateCollider(struct ComponentArrays* arrays) {
     int index = arrays->collider_count;
     InitColliderComponent(&arrays->colliders[index], Collider_Box);
     arrays->collider_count++;
+    return index;
+}
+
+int AllocateLight(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->light_count >= MAX_ENTITIES) return -1;
+
+    int index = arrays->light_count;
+    InitLightComponent(&arrays->lights[index]);
+    arrays->light_count++;
     return index;
 }
 

@@ -37,6 +37,16 @@ static const char* GetColliderTypeString(enum ColliderType type) {
     }
 }
 
+// Helper to get light type string
+static const char* GetLightTypeString(enum LightType type) {
+    switch (type) {
+        case LightType_Directional: return "directional";
+        case LightType_Point: return "point";
+        case LightType_Spot: return "spot";
+        default: return "point";
+    }
+}
+
 // Create vec3 JSON array
 static cJSON* CreateVec3(float x, float y, float z) {
     cJSON* arr = cJSON_CreateArray();
@@ -145,6 +155,32 @@ static cJSON* SerializeCamera(struct CameraComponent* comp) {
     return json;
 }
 
+// Serialize light component
+static cJSON* SerializeLight(struct LightComponent* comp) {
+    if (!comp) return NULL;
+
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "type", GetLightTypeString(comp->type));
+    cJSON_AddItemToObject(json, "color", CreateVec3(comp->color[0], comp->color[1], comp->color[2]));
+    cJSON_AddNumberToObject(json, "intensity", comp->intensity);
+
+    if (comp->type != LightType_Directional) {
+        cJSON_AddNumberToObject(json, "range", comp->range);
+        cJSON_AddNumberToObject(json, "falloff", comp->falloff);
+    }
+
+    if (comp->type == LightType_Spot) {
+        cJSON_AddNumberToObject(json, "inner_cone_angle", comp->inner_cone_angle);
+        cJSON_AddNumberToObject(json, "outer_cone_angle", comp->outer_cone_angle);
+    }
+
+    if (!comp->enabled) {
+        cJSON_AddBoolToObject(json, "enabled", 0);
+    }
+
+    return json;
+}
+
 // Serialize script component
 static cJSON* SerializeScript(struct ScriptComponent* comp) {
     if (!comp) return NULL;
@@ -216,6 +252,14 @@ static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, 
         struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
         if (comp) {
             cJSON_AddItemToObject(components, "camera", SerializeCamera(comp));
+        }
+    }
+
+    // Light
+    if (entity->component_mask & Component_Light) {
+        struct LightComponent* comp = GetLELight(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "light", SerializeLight(comp));
         }
     }
     

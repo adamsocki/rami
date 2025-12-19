@@ -19,6 +19,7 @@ struct DebugRenderState {
     int show_entity_markers;    // Small axes at each entity
     int show_bounding_boxes;    // Wireframe bounds for entities
     int show_camera_frustum;    // Level camera frustum visualization
+    int show_light_gizmos;      // Light position/direction gizmos
     float grid_size;            // Grid extent (default: 20)
     float grid_spacing;         // Distance between lines (default: 1)
 };
