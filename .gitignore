@@ -37,3 +37,19 @@ Makefile
 *.so
 *.dylib
 *.dll
+
+# KTX/Filament tools and binaries
+tools/filament/
+tools/build_ibl.sh
+tools/validate_env.sh
+tools/validate_ibl_env.sh
+
+# Large binary assets
+*.ktx
+*.ktx2
+*.glb
+*.gltf
+*.hdr
+
+# Generated documentation
+progress/
