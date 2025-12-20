@@ -53,6 +53,29 @@ static uint32_t* read_shader_file(const char* filename, size_t* size_out) {
     return buffer;
 }
 
+static uint32_t* read_shader_file_quiet(const char* filename, size_t* size_out) {
+    FILE* file = fopen(filename, "rb");
+    if (!file) {
+        return NULL;
+    }
+
+    fseek(file, 0, SEEK_END);
+    size_t size = (size_t)ftell(file);
+    fseek(file, 0, SEEK_SET);
+
+    uint32_t* buffer = (uint32_t*)malloc(size);
+    if (!buffer) {
+        fclose(file);
+        return NULL;
+    }
+
+    fread(buffer, 1, size, file);
+    fclose(file);
+
+    *size_out = size;
+    return buffer;
+}
+
 static VkShaderModule create_shader_module(VkDevice device, const uint32_t* code, size_t size) {
     VkShaderModuleCreateInfo create_info = {};
     create_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -131,8 +154,14 @@ void InitDebugRenderer(VkDevice device, VkPhysicalDevice physical_device,
 
     // Load shaders
     size_t vert_size, frag_size;
-    uint32_t* vert_code = read_shader_file("shaders/debug_line.vert.spv", &vert_size);
-    uint32_t* frag_code = read_shader_file("shaders/debug_line.frag.spv", &frag_size);
+    uint32_t* vert_code = read_shader_file_quiet("shaders/debug_line.vert.spv", &vert_size);
+    if (!vert_code) {
+        vert_code = read_shader_file("../shaders/debug_line.vert.spv", &vert_size);
+    }
+    uint32_t* frag_code = read_shader_file_quiet("shaders/debug_line.frag.spv", &frag_size);
+    if (!frag_code) {
+        frag_code = read_shader_file("../shaders/debug_line.frag.spv", &frag_size);
+    }
 
     if (!vert_code || !frag_code) {
         LOG_ERROR("Failed to load debug shaders - debug rendering disabled\n");

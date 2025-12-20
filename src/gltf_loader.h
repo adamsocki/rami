@@ -13,7 +13,8 @@ struct GLTFModel {
     uint32_t mesh_count;
     int32_t* material_indices;  // Array of material indices in VulkanContext
     uint32_t material_count;
-    int32_t* texture_indices;   // Array of texture indices in VulkanContext
+    int32_t* texture_indices;        // sRGB texture indices (base color)
+    int32_t* texture_indices_linear; // linear texture indices (metal/rough/normal)
     uint32_t texture_count;
 };
 
@@ -33,4 +34,3 @@ void DestroyGLTFModel(struct GLTFModel* model);
 #endif
 
 #endif // GLTF_LOADER_H
-

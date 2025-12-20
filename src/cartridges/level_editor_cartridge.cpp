@@ -19,9 +19,11 @@
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
 #include "../platform/file_dialog.h"
+#include "../vulkan.h"
 #include "../../external/imgui/imgui.h"
 #include <GLFW/glfw3.h>
 #include <math.h>
+#include <string.h>
 
 // Level editor state
 static struct GameManager g_game_manager;
@@ -33,6 +35,36 @@ static int g_last_tab_state = GLFW_RELEASE;
 static double g_last_mouse_x = 0;
 static double g_last_mouse_y = 0;
 static int g_mouse_captured = 0;
+static char g_last_env_path[256] = "";
+static int g_last_env_enabled = -1;
+
+static void update_environment_from_background(void) {
+    struct BackgroundComponent* bg = &g_level_data.components.background;
+    int enabled = (bg->use_skybox && bg->skybox_path[0] != '\0') ? 1 : 0;
+    int reload = 0;
+
+    if (enabled) {
+        if (g_last_env_enabled != 1 ||
+            strncmp(bg->skybox_path, g_last_env_path, sizeof(g_last_env_path)) != 0) {
+            reload = 1;
+        }
+    } else {
+        if (g_last_env_enabled != 0) {
+            ResetEnvironmentPrefiltered();
+        }
+    }
+
+    if (reload) {
+        if (!SetEnvironmentPrefilteredFromDirectory(bg->skybox_path)) {
+            fprintf(stderr, "Failed to load environment from %s\n", bg->skybox_path);
+            ResetEnvironmentPrefiltered();
+        }
+    }
+
+    g_last_env_enabled = enabled;
+    strncpy(g_last_env_path, bg->skybox_path, sizeof(g_last_env_path) - 1);
+    g_last_env_path[sizeof(g_last_env_path) - 1] = '\0';
+}
 
 void LevelEditorCartridgeInit(void) {
     LOG_SYSTEM("Level Editor Cartridge initializing...\n");
@@ -142,6 +174,7 @@ void LevelEditorCartridgeRender(void) {
     rami->backgroundColor[0] = g_level_data.components.background.color[0];
     rami->backgroundColor[1] = g_level_data.components.background.color[1];
     rami->backgroundColor[2] = g_level_data.components.background.color[2];
+    update_environment_from_background();
     
     // Render editor UI
     if (rami->imguiInitialized) {

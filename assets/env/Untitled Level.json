@@ -1,0 +1,47 @@
+{
+	"name":	"Untitled Level",
+	"id":	"untitled",
+	"version":	1,
+	"mode":	"3D",
+	"entities":	[{
+			"name":	"MainCamera",
+			"role":	"scene",
+			"components":	{
+				"transform":	{
+					"position":	[0, 5, 10],
+					"rotation":	[0, -1.5707950592041016, 0]
+				},
+				"camera":	{
+					"type":	"free",
+					"fov":	60,
+					"is_active":	true
+				}
+			}
+		}, {
+			"name":	"Ground",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, -0.5, 0]
+				},
+				"render":	{
+					"model":	"models/DamagedHelmet.glb"
+				}
+			}
+		}, {
+			"name":	"lights",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 1.2999999523162842]
+				},
+				"light":	{
+					"type":	"point",
+					"color":	[1, 1, 1],
+					"intensity":	3.0999999046325684,
+					"range":	10,
+					"falloff":	8.1000003814697266
+				}
+			}
+		}]
+}

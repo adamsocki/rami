@@ -27,10 +27,11 @@ struct InstanceData {
     int32_t padding[3];   // 12 bytes padding to align to 96 bytes
 };
 
-// Vertex structure with position, normal, UV, and fallback color
+// Vertex structure with position, normal, tangent, UV, and fallback color
 struct Vertex {
     float position[3];
     float normal[3];
+    float tangent[4];  // xyz + handedness (w)
     float uv[2];
     float color[3];  // fallback when no texture
 };
@@ -54,6 +55,15 @@ struct Texture {
     VkSampler sampler;
     uint32_t width;
     uint32_t height;
+};
+
+struct CubemapTexture {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    VkSampler sampler;
+    uint32_t size;
+    uint32_t mip_levels;
 };
 
 // PBR Material structure
@@ -113,6 +123,10 @@ struct VulkanContext {
     struct Texture textures[MAX_TEXTURES];
     uint32_t texture_count;
     struct Texture default_white_texture;  // 1x1 white texture for fallback
+    struct Texture default_normal_texture; // 1x1 flat normal texture for fallback
+    struct CubemapTexture env_prefiltered_cubemap;  // prefiltered environment cubemap for IBL
+    struct CubemapTexture env_irradiance_cubemap;   // diffuse irradiance cubemap for IBL
+    struct Texture brdf_lut_texture;                // BRDF LUT for IBL
 
     // Material system
     struct PBRMaterial materials[MAX_MATERIALS];
@@ -133,6 +147,11 @@ struct VulkanContext {
     VkDeviceMemory lighting_uniform_memories[MAX_FRAMES_IN_FLIGHT];
     void* lighting_ubo_mapped[MAX_FRAMES_IN_FLIGHT];
     uint32_t lighting_ubo_uploaded_version[MAX_FRAMES_IN_FLIGHT];
+
+    // IBL resources (set 2)
+    VkDescriptorPool ibl_descriptor_pool;
+    VkDescriptorSetLayout ibl_descriptor_set_layout;
+    VkDescriptorSet ibl_descriptor_set;
 
     // Instance buffer for batched rendering
     VkBuffer instance_buffer;
@@ -172,6 +191,8 @@ struct Mesh* GetMesh(int32_t mesh_index);
 
 // Texture management  
 int32_t CreateTexture(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t channels);
+int32_t CreateTextureWithFormat(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t channels,
+                                VkFormat format);
 int32_t CreateTextureFromFile(const char* filepath);
 void DestroyTexture(int32_t texture_index);
 struct Texture* GetTexture(int32_t texture_index);
@@ -185,6 +206,10 @@ struct PBRMaterial* GetMaterial(int32_t material_index);
 
 // Access to Vulkan context (for external modules like gltf_loader)
 struct VulkanContext* GetVulkanContext(void);
+
+// Environment IBL management
+int SetEnvironmentPrefilteredFromDirectory(const char* dir_path);
+void ResetEnvironmentPrefiltered(void);
 
 // Instance buffer management
 void BeginInstanceBatch(void);

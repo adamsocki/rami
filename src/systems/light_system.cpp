@@ -275,12 +275,19 @@ void LightSystemInit(struct GameManager* gm) {
     g_light_system.ambient_color[1] = 1.0f;
     g_light_system.ambient_color[2] = 1.0f;
     g_light_system.ambient_intensity = 0.03f;
+    g_light_system.ibl_intensity = 1.0f;
+    g_light_system.ibl_diffuse_scale = 1.0f;
+    g_light_system.ibl_specular_scale = 1.0f;
 
     memset(&g_light_system.ubo, 0, sizeof(g_light_system.ubo));
     g_light_system.ubo.ambient[0] = g_light_system.ambient_color[0];
     g_light_system.ubo.ambient[1] = g_light_system.ambient_color[1];
     g_light_system.ubo.ambient[2] = g_light_system.ambient_color[2];
     g_light_system.ubo.ambient[3] = g_light_system.ambient_intensity;
+    g_light_system.ubo.ibl_params[0] = g_light_system.ibl_intensity;
+    g_light_system.ubo.ibl_params[1] = g_light_system.ibl_diffuse_scale;
+    g_light_system.ubo.ibl_params[2] = g_light_system.ibl_specular_scale;
+    g_light_system.ubo.ibl_params[3] = 0.0f;
     g_light_system.ubo.light_info[0] = 0;
 
     g_light_system.dirty = 1;
@@ -303,6 +310,10 @@ void LightSystemUpdate(struct GameManager* gm, float dt) {
     new_ubo.ambient[1] = g_light_system.ambient_color[1];
     new_ubo.ambient[2] = g_light_system.ambient_color[2];
     new_ubo.ambient[3] = g_light_system.ambient_intensity;
+    new_ubo.ibl_params[0] = g_light_system.ibl_intensity;
+    new_ubo.ibl_params[1] = g_light_system.ibl_diffuse_scale;
+    new_ubo.ibl_params[2] = g_light_system.ibl_specular_scale;
+    new_ubo.ibl_params[3] = 0.0f;
 
     int light_count = 0;
 
@@ -361,6 +372,10 @@ const struct LightingUBOData* GetLightingUBOData(void) {
             fallback_ubo.ambient[1] = 1.0f;
             fallback_ubo.ambient[2] = 1.0f;
             fallback_ubo.ambient[3] = 0.03f;
+            fallback_ubo.ibl_params[0] = 1.0f;
+            fallback_ubo.ibl_params[1] = 1.0f;
+            fallback_ubo.ibl_params[2] = 1.0f;
+            fallback_ubo.ibl_params[3] = 0.0f;
             fallback_ubo.light_info[0] = 0;
             fallback_initialized = 1;
         }

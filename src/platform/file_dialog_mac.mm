@@ -34,6 +34,29 @@ int ShowOpenFileDialog(char* out_path, int max_len,
     return 0;
 }
 
+int ShowOpenDirectoryDialog(char* out_path, int max_len,
+                            const char* title) {
+    @autoreleasepool {
+        NSOpenPanel* panel = [NSOpenPanel openPanel];
+        [panel setCanChooseFiles:NO];
+        [panel setCanChooseDirectories:YES];
+        [panel setAllowsMultipleSelection:NO];
+
+        if (title) {
+            [panel setMessage:[NSString stringWithUTF8String:title]];
+        }
+
+        if ([panel runModal] == NSModalResponseOK) {
+            NSURL* url = [[panel URLs] firstObject];
+            const char* path = [[url path] UTF8String];
+            strncpy(out_path, path, max_len - 1);
+            out_path[max_len - 1] = '\0';
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int ShowSaveFileDialog(char* out_path, int max_len,
                        const char* default_name,
                        const char* filter_desc) {

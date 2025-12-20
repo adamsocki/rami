@@ -48,6 +48,186 @@ static int contains_substring_ci(const char* haystack, const char* needle) {
     return 0;
 }
 
+static float vec3_dot(const float* a, const float* b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static void vec3_cross(const float* a, const float* b, float* out) {
+    out[0] = a[1] * b[2] - a[2] * b[1];
+    out[1] = a[2] * b[0] - a[0] * b[2];
+    out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static float vec3_length(const float* v) {
+    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+static void vec3_normalize(float* v) {
+    float len = vec3_length(v);
+    if (len > 0.000001f) {
+        float inv = 1.0f / len;
+        v[0] *= inv;
+        v[1] *= inv;
+        v[2] *= inv;
+    }
+}
+
+static void set_default_tangent(const float normal[3], float tangent[4]) {
+    if (vec3_length(normal) < 0.000001f) {
+        tangent[0] = 1.0f;
+        tangent[1] = 0.0f;
+        tangent[2] = 0.0f;
+        tangent[3] = 1.0f;
+        return;
+    }
+
+    float axis[3] = {1.0f, 0.0f, 0.0f};
+    if (fabsf(normal[0]) > 0.9f) {
+        axis[0] = 0.0f;
+        axis[1] = 1.0f;
+        axis[2] = 0.0f;
+    }
+
+    float t[3];
+    vec3_cross(axis, normal, t);
+    vec3_normalize(t);
+
+    tangent[0] = t[0];
+    tangent[1] = t[1];
+    tangent[2] = t[2];
+    tangent[3] = 1.0f;
+}
+
+static void normalize_tangent(const float normal[3], float tangent[4]) {
+    float n[3] = {normal[0], normal[1], normal[2]};
+    float t[3] = {tangent[0], tangent[1], tangent[2]};
+
+    if (vec3_length(n) < 0.000001f || vec3_length(t) < 0.000001f) {
+        set_default_tangent(normal, tangent);
+        return;
+    }
+
+    float dot_nt = vec3_dot(n, t);
+    t[0] -= n[0] * dot_nt;
+    t[1] -= n[1] * dot_nt;
+    t[2] -= n[2] * dot_nt;
+    vec3_normalize(t);
+
+    tangent[0] = t[0];
+    tangent[1] = t[1];
+    tangent[2] = t[2];
+    if (fabsf(tangent[3]) < 0.5f) {
+        tangent[3] = 1.0f;
+    }
+}
+
+static void compute_tangents(struct Vertex* vertices, uint32_t vertex_count,
+                             const uint32_t* indices, uint32_t index_count) {
+    if (!vertices || !indices || vertex_count == 0 || index_count < 3) {
+        return;
+    }
+
+    float* tan1 = (float*)malloc(vertex_count * 3 * sizeof(float));
+    float* tan2 = (float*)malloc(vertex_count * 3 * sizeof(float));
+    if (!tan1 || !tan2) {
+        if (tan1) free(tan1);
+        if (tan2) free(tan2);
+        return;
+    }
+    memset(tan1, 0, vertex_count * 3 * sizeof(float));
+    memset(tan2, 0, vertex_count * 3 * sizeof(float));
+
+    for (uint32_t i = 0; i + 2 < index_count; i += 3) {
+        uint32_t i0 = indices[i];
+        uint32_t i1 = indices[i + 1];
+        uint32_t i2 = indices[i + 2];
+        if (i0 >= vertex_count || i1 >= vertex_count || i2 >= vertex_count) {
+            continue;
+        }
+
+        const float* p0 = vertices[i0].position;
+        const float* p1 = vertices[i1].position;
+        const float* p2 = vertices[i2].position;
+
+        float e1[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+        float e2[3] = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+
+        float du1 = vertices[i1].uv[0] - vertices[i0].uv[0];
+        float dv1 = vertices[i1].uv[1] - vertices[i0].uv[1];
+        float du2 = vertices[i2].uv[0] - vertices[i0].uv[0];
+        float dv2 = vertices[i2].uv[1] - vertices[i0].uv[1];
+
+        float denom = du1 * dv2 - dv1 * du2;
+        if (fabsf(denom) < 0.000001f) {
+            continue;
+        }
+        float inv = 1.0f / denom;
+
+        float tangent[3] = {
+            (e1[0] * dv2 - e2[0] * dv1) * inv,
+            (e1[1] * dv2 - e2[1] * dv1) * inv,
+            (e1[2] * dv2 - e2[2] * dv1) * inv
+        };
+        float bitangent[3] = {
+            (e2[0] * du1 - e1[0] * du2) * inv,
+            (e2[1] * du1 - e1[1] * du2) * inv,
+            (e2[2] * du1 - e1[2] * du2) * inv
+        };
+
+        tan1[i0 * 3 + 0] += tangent[0];
+        tan1[i0 * 3 + 1] += tangent[1];
+        tan1[i0 * 3 + 2] += tangent[2];
+        tan1[i1 * 3 + 0] += tangent[0];
+        tan1[i1 * 3 + 1] += tangent[1];
+        tan1[i1 * 3 + 2] += tangent[2];
+        tan1[i2 * 3 + 0] += tangent[0];
+        tan1[i2 * 3 + 1] += tangent[1];
+        tan1[i2 * 3 + 2] += tangent[2];
+
+        tan2[i0 * 3 + 0] += bitangent[0];
+        tan2[i0 * 3 + 1] += bitangent[1];
+        tan2[i0 * 3 + 2] += bitangent[2];
+        tan2[i1 * 3 + 0] += bitangent[0];
+        tan2[i1 * 3 + 1] += bitangent[1];
+        tan2[i1 * 3 + 2] += bitangent[2];
+        tan2[i2 * 3 + 0] += bitangent[0];
+        tan2[i2 * 3 + 1] += bitangent[1];
+        tan2[i2 * 3 + 2] += bitangent[2];
+    }
+
+    for (uint32_t v = 0; v < vertex_count; v++) {
+        float n[3] = {vertices[v].normal[0], vertices[v].normal[1], vertices[v].normal[2]};
+        float t[3] = {tan1[v * 3 + 0], tan1[v * 3 + 1], tan1[v * 3 + 2]};
+        float b[3] = {tan2[v * 3 + 0], tan2[v * 3 + 1], tan2[v * 3 + 2]};
+
+        if (vec3_length(t) < 0.000001f || vec3_length(n) < 0.000001f) {
+            set_default_tangent(n, vertices[v].tangent);
+            continue;
+        }
+
+        float dot_nt = vec3_dot(n, t);
+        t[0] -= n[0] * dot_nt;
+        t[1] -= n[1] * dot_nt;
+        t[2] -= n[2] * dot_nt;
+        vec3_normalize(t);
+
+        float cross_nt[3];
+        vec3_cross(n, t, cross_nt);
+        float handedness = 1.0f;
+        if (vec3_length(b) > 0.000001f) {
+            handedness = (vec3_dot(cross_nt, b) < 0.0f) ? -1.0f : 1.0f;
+        }
+
+        vertices[v].tangent[0] = t[0];
+        vertices[v].tangent[1] = t[1];
+        vertices[v].tangent[2] = t[2];
+        vertices[v].tangent[3] = handedness;
+    }
+
+    free(tan1);
+    free(tan2);
+}
+
 static int get_alpha_mode(const cgltf_material* mat) {
     if (!mat) return 0;
     if (mat->alpha_mode == cgltf_alpha_mode_mask) return 1;
@@ -55,39 +235,41 @@ static int get_alpha_mode(const cgltf_material* mat) {
     return 0;
 }
 
-// Load texture from glTF image
-static int32_t load_gltf_texture(const cgltf_image* image, const char* base_dir) {
+// Load pixels from a glTF image (always returns RGBA data)
+static unsigned char* load_gltf_image_pixels(const cgltf_image* image, const char* base_dir,
+                                             int* out_width, int* out_height, int* out_channels) {
+    if (!image || !out_width || !out_height || !out_channels) return NULL;
+
     unsigned char* pixels = NULL;
-    int width, height, channels;
-    
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+
     if (image->buffer_view) {
-        // Embedded texture data
         const unsigned char* data = (const unsigned char*)image->buffer_view->buffer->data + image->buffer_view->offset;
         pixels = stbi_load_from_memory(data, (int)image->buffer_view->size, &width, &height, &channels, 4);
     } else if (image->uri) {
-        // External texture file
         char full_path[512];
         snprintf(full_path, sizeof(full_path), "%s%s", base_dir, image->uri);
         pixels = stbi_load(full_path, &width, &height, &channels, 4);
-        
         if (!pixels) {
             fprintf(stderr, "Failed to load texture: %s\n", full_path);
-            return -1;
+            return NULL;
         }
     } else {
         fprintf(stderr, "Invalid image data in glTF\n");
-        return -1;
+        return NULL;
     }
-    
+
     if (!pixels) {
         fprintf(stderr, "Failed to decode texture image\n");
-        return -1;
+        return NULL;
     }
-    
-    int32_t texture_index = CreateTexture(pixels, (uint32_t)width, (uint32_t)height, 4);
-    stbi_image_free(pixels);
-    
-    return texture_index;
+
+    *out_width = width;
+    *out_height = height;
+    *out_channels = 4;
+    return pixels;
 }
 
 // Load material from glTF material
@@ -240,17 +422,116 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
     char base_dir[512];
     get_directory(filepath, base_dir, sizeof(base_dir));
     
-    // Load textures first
+    // Load textures first (separate sRGB and linear textures)
     if (data->images_count > 0) {
         result->texture_indices = (int32_t*)malloc(data->images_count * sizeof(int32_t));
+        result->texture_indices_linear = (int32_t*)malloc(data->images_count * sizeof(int32_t));
         result->texture_count = (uint32_t)data->images_count;
-        
+
+        if (!result->texture_indices || !result->texture_indices_linear) {
+            fprintf(stderr, "Failed to allocate texture index arrays\n");
+            if (result->texture_indices) {
+                free(result->texture_indices);
+                result->texture_indices = NULL;
+            }
+            if (result->texture_indices_linear) {
+                free(result->texture_indices_linear);
+                result->texture_indices_linear = NULL;
+            }
+            cgltf_free(data);
+            return 0;
+        }
+
         for (cgltf_size i = 0; i < data->images_count; i++) {
-            result->texture_indices[i] = load_gltf_texture(&data->images[i], base_dir);
-            if (result->texture_indices[i] >= 0) {
-                LOG_SYSTEM("  Loaded texture %zu\n", i);
+            result->texture_indices[i] = -1;
+            result->texture_indices_linear[i] = -1;
+        }
+
+        int* image_need_srgb = (int*)calloc(data->images_count, sizeof(int));
+        int* image_need_linear = (int*)calloc(data->images_count, sizeof(int));
+        if (!image_need_srgb || !image_need_linear) {
+            fprintf(stderr, "Failed to allocate texture usage flags\n");
+            if (image_need_srgb) free(image_need_srgb);
+            if (image_need_linear) free(image_need_linear);
+            free(result->texture_indices);
+            free(result->texture_indices_linear);
+            result->texture_indices = NULL;
+            result->texture_indices_linear = NULL;
+            cgltf_free(data);
+            return 0;
+        }
+
+        for (cgltf_size i = 0; i < data->materials_count; i++) {
+            const cgltf_material* mat = &data->materials[i];
+            if (mat->has_pbr_metallic_roughness) {
+                if (mat->pbr_metallic_roughness.base_color_texture.texture) {
+                    cgltf_image* img = mat->pbr_metallic_roughness.base_color_texture.texture->image;
+                    if (img) {
+                        cgltf_size img_idx = (cgltf_size)(img - data->images);
+                        if (img_idx < data->images_count) {
+                            image_need_srgb[img_idx] = 1;
+                        }
+                    }
+                }
+                if (mat->pbr_metallic_roughness.metallic_roughness_texture.texture) {
+                    cgltf_image* img = mat->pbr_metallic_roughness.metallic_roughness_texture.texture->image;
+                    if (img) {
+                        cgltf_size img_idx = (cgltf_size)(img - data->images);
+                        if (img_idx < data->images_count) {
+                            image_need_linear[img_idx] = 1;
+                        }
+                    }
+                }
+            }
+
+            if (mat->normal_texture.texture) {
+                cgltf_image* img = mat->normal_texture.texture->image;
+                if (img) {
+                    cgltf_size img_idx = (cgltf_size)(img - data->images);
+                    if (img_idx < data->images_count) {
+                        image_need_linear[img_idx] = 1;
+                    }
+                }
             }
         }
+
+        for (cgltf_size i = 0; i < data->images_count; i++) {
+            if (!image_need_srgb[i] && !image_need_linear[i]) {
+                continue;
+            }
+
+            int width = 0;
+            int height = 0;
+            int channels = 0;
+            unsigned char* pixels = load_gltf_image_pixels(&data->images[i], base_dir,
+                                                           &width, &height, &channels);
+            if (!pixels) {
+                continue;
+            }
+
+            if (image_need_srgb[i]) {
+                result->texture_indices[i] = CreateTextureWithFormat(pixels, (uint32_t)width,
+                                                                     (uint32_t)height, (uint32_t)channels,
+                                                                     VK_FORMAT_R8G8B8A8_SRGB);
+                if (result->texture_indices[i] >= 0) {
+                    LOG_SYSTEM("  Loaded sRGB texture %zu\n", i);
+                }
+            }
+
+            if (image_need_linear[i]) {
+                result->texture_indices_linear[i] = CreateTextureWithFormat(pixels, (uint32_t)width,
+                                                                            (uint32_t)height, (uint32_t)channels,
+                                                                            VK_FORMAT_R8G8B8A8_UNORM);
+                if (result->texture_indices_linear[i] >= 0) {
+                    LOG_SYSTEM("  Loaded linear texture %zu\n", i);
+                }
+            }
+
+            stbi_image_free(pixels);
+        }
+
+        free(image_need_srgb);
+        free(image_need_linear);
     }
     
     // Load materials
@@ -280,8 +561,8 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     cgltf_image* img = mat->pbr_metallic_roughness.metallic_roughness_texture.texture->image;
                     if (img) {
                         cgltf_size img_idx = (cgltf_size)(img - data->images);
-                        if (img_idx < result->texture_count) {
-                            metallic_roughness_tex = result->texture_indices[img_idx];
+                        if (img_idx < result->texture_count && result->texture_indices_linear) {
+                            metallic_roughness_tex = result->texture_indices_linear[img_idx];
                         }
                     }
                 }
@@ -291,8 +572,8 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                 cgltf_image* img = mat->normal_texture.texture->image;
                 if (img) {
                     cgltf_size img_idx = (cgltf_size)(img - data->images);
-                    if (img_idx < result->texture_count) {
-                        normal_tex = result->texture_indices[img_idx];
+                    if (img_idx < result->texture_count && result->texture_indices_linear) {
+                        normal_tex = result->texture_indices_linear[img_idx];
                     }
                 }
             }
@@ -358,10 +639,11 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     continue;
                 }
                 
-                // Find position, normal, and texcoord accessors
+                // Find position, normal, tangent, and texcoord accessors
                 const cgltf_accessor* pos_accessor = NULL;
                 const cgltf_accessor* norm_accessor = NULL;
                 const cgltf_accessor* uv_accessor = NULL;
+                const cgltf_accessor* tan_accessor = NULL;
 
                 int uv_set = 0;
                 int uv_has_transform = 0;
@@ -377,6 +659,8 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                         pos_accessor = attr->data;
                     } else if (attr->type == cgltf_attribute_type_normal) {
                         norm_accessor = attr->data;
+                    } else if (attr->type == cgltf_attribute_type_tangent) {
+                        tan_accessor = attr->data;
                     } else if (attr->type == cgltf_attribute_type_texcoord && (int)attr->index == uv_set) {
                         uv_accessor = attr->data;
                     }
@@ -410,6 +694,17 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                         vertices[v].normal[0] = 0.0f;
                         vertices[v].normal[1] = 1.0f;
                         vertices[v].normal[2] = 0.0f;
+                    }
+
+                    // Tangent (optional, will be computed if missing)
+                    if (tan_accessor) {
+                        cgltf_accessor_read_float(tan_accessor, v, vertices[v].tangent, 4);
+                        normalize_tangent(vertices[v].normal, vertices[v].tangent);
+                    } else {
+                        vertices[v].tangent[0] = 0.0f;
+                        vertices[v].tangent[1] = 0.0f;
+                        vertices[v].tangent[2] = 0.0f;
+                        vertices[v].tangent[3] = 1.0f;
                     }
                     
                     // UV (default to 0,0 if not present)
@@ -453,6 +748,16 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     indices = (uint32_t*)malloc(index_count * sizeof(uint32_t));
                     for (uint32_t idx = 0; idx < index_count; idx++) {
                         indices[idx] = idx;
+                    }
+                }
+
+                if (!tan_accessor) {
+                    if (uv_accessor && indices && index_count >= 3) {
+                        compute_tangents(vertices, vertex_count, indices, index_count);
+                    } else {
+                        for (uint32_t v = 0; v < vertex_count; v++) {
+                            set_default_tangent(vertices[v].normal, vertices[v].tangent);
+                        }
                     }
                 }
                 
@@ -501,6 +806,10 @@ void FreeGLTFModel(struct GLTFModel* model) {
         free(model->texture_indices);
         model->texture_indices = NULL;
     }
+    if (model->texture_indices_linear) {
+        free(model->texture_indices_linear);
+        model->texture_indices_linear = NULL;
+    }
     
     model->mesh_count = 0;
     model->material_count = 0;
@@ -525,9 +834,18 @@ void DestroyGLTFModel(struct GLTFModel* model) {
     }
     
     // Destroy textures
-    for (uint32_t i = 0; i < model->texture_count; i++) {
-        if (model->texture_indices[i] >= 0) {
-            DestroyTexture(model->texture_indices[i]);
+    if (model->texture_indices) {
+        for (uint32_t i = 0; i < model->texture_count; i++) {
+            if (model->texture_indices[i] >= 0) {
+                DestroyTexture(model->texture_indices[i]);
+            }
+        }
+    }
+    if (model->texture_indices_linear) {
+        for (uint32_t i = 0; i < model->texture_count; i++) {
+            if (model->texture_indices_linear[i] >= 0) {
+                DestroyTexture(model->texture_indices_linear[i]);
+            }
         }
     }
     

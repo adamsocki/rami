@@ -4,6 +4,51 @@ BUILD_DIR="build"
 BUILD_TYPE="Release"
 DEBUG_FLAGS=""
 
+compile_shaders() {
+    if ! command -v glslc >/dev/null 2>&1; then
+        echo "glslc not found in PATH. Install the Vulkan SDK or add glslc to PATH."
+        exit 1
+    fi
+
+    shopt -s nullglob
+    for src in shaders/*.vert shaders/*.frag shaders/*.glsl; do
+        ext="${src##*.}"
+        stage=""
+        out=""
+
+        if [ "$ext" = "vert" ]; then
+            stage="vertex"
+            out="${src}.spv"
+        elif [ "$ext" = "frag" ]; then
+            stage="fragment"
+            out="${src}.spv"
+        elif [ "$ext" = "glsl" ]; then
+            base="$(basename "$src")"
+            if [[ "$base" == *vert* ]]; then
+                stage="vertex"
+            elif [[ "$base" == *frag* ]]; then
+                stage="fragment"
+            else
+                echo "Unknown shader stage for $src (expected name to contain vert or frag)"
+                exit 1
+            fi
+            out="${src%.glsl}.spv"
+        else
+            continue
+        fi
+
+        if [ ! -f "$out" ] || [ "$src" -nt "$out" ]; then
+            echo "Compiling shader: $src -> $out"
+            glslc -fshader-stage="$stage" "$src" -o "$out"
+            if [ $? -ne 0 ]; then
+                echo "Shader compilation failed: $src"
+                exit 1
+            fi
+        fi
+    done
+    shopt -u nullglob
+}
+
 # Parse arguments
 for arg in "$@"; do
     case $arg in
@@ -31,6 +76,9 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Compile shaders before configuring/building
+compile_shaders
 
 # Create build directory
 mkdir -p $BUILD_DIR

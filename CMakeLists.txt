@@ -115,6 +115,40 @@ target_include_directories(rami PRIVATE
     ${CMAKE_SOURCE_DIR}/src
 )
 
+# Optional KTX2 support (external/ktx or system install)
+set(KTX_FOUND FALSE)
+
+if (EXISTS "${CMAKE_SOURCE_DIR}/external/ktx/CMakeLists.txt")
+    set(KTX_FEATURE_TESTS OFF CACHE BOOL "Disable KTX tests" FORCE)
+    set(KTX_FEATURE_TOOLS OFF CACHE BOOL "Disable KTX tools" FORCE)
+    add_subdirectory(external/ktx)
+    target_include_directories(rami PRIVATE ${CMAKE_SOURCE_DIR}/external/ktx/include)
+    if (TARGET ktx)
+        target_link_libraries(rami PRIVATE ktx)
+    elseif (TARGET ktx_static)
+        target_link_libraries(rami PRIVATE ktx_static)
+    elseif (TARGET ktx_shared)
+        target_link_libraries(rami PRIVATE ktx_shared)
+    endif()
+    target_compile_definitions(rami PRIVATE RAMI_HAS_KTX=1)
+    set(KTX_FOUND TRUE)
+endif()
+
+if (NOT KTX_FOUND)
+    find_path(KTX_INCLUDE_DIR ktx.h)
+    find_library(KTX_LIBRARY ktx)
+    if (KTX_INCLUDE_DIR AND KTX_LIBRARY)
+        target_include_directories(rami PRIVATE ${KTX_INCLUDE_DIR})
+        target_link_libraries(rami PRIVATE ${KTX_LIBRARY})
+        target_compile_definitions(rami PRIVATE RAMI_HAS_KTX=1)
+        set(KTX_FOUND TRUE)
+    endif()
+endif()
+
+if (NOT KTX_FOUND)
+    message(STATUS "KTX-Software not found; building without KTX2 support")
+endif()
+
 # Find GLFW and Vulkan
 find_package(glfw3 REQUIRED)
 find_package(Vulkan REQUIRED)

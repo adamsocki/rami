@@ -6,6 +6,7 @@ layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec2 fragUV;
 layout(location = 3) in vec3 fragColor;
 layout(location = 4) in vec4 fragEntityColor;
+layout(location = 5) in vec4 fragTangent;
 
 // Output color
 layout(location = 0) out vec4 outColor;
@@ -35,9 +36,14 @@ struct Light {
 
 layout(set = 1, binding = 0) uniform LightingData {
     vec4 ambient;
+    vec4 ibl_params; // x=ibl_intensity
     ivec4 light_info;  // x = light_count
     Light lights[MAX_LIGHTS];
 } lighting;
+
+layout(set = 2, binding = 0) uniform samplerCube prefilteredEnvMap;
+layout(set = 2, binding = 1) uniform samplerCube irradianceMap;
+layout(set = 2, binding = 2) uniform sampler2D brdfLUT;
 
 // Constants
 const float PI = 3.14159265359;
@@ -80,6 +86,19 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
 // Fresnel-Schlick approximation
 vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0)
+        * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec2 EnvBRDFApprox(float roughness, float NdotV) {
+    vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
+    return vec2(-1.04, 1.04) * a004 + r.zw;
 }
 
 float CalculateAttenuation(float distance, float range, float falloff) {
@@ -145,8 +164,13 @@ void main() {
     float metallic = clamp(metallicRoughness.b * material.mrac.x, 0.0, 1.0);
     float roughness = clamp(metallicRoughness.g * material.mrac.y, 0.04, 1.0);
     
-    // Normal (could sample from normal map and transform, but using geometry normal for simplicity)
+    // Normal mapping (tangent space -> world space)
     vec3 N = normalize(fragNormal);
+    vec3 T = normalize(fragTangent.xyz);
+    T = normalize(T - N * dot(N, T));
+    vec3 B = normalize(cross(N, T)) * fragTangent.w;
+    vec3 normal_sample = texture(normalTex, fragUV).xyz * 2.0 - 1.0;
+    N = normalize(mat3(T, B, N) * normal_sample);
     
     // View direction
     vec3 V = normalize(pc.cameraPos.xyz - fragWorldPos);
@@ -154,9 +178,13 @@ void main() {
     // Calculate reflectance at normal incidence
     vec3 F0 = vec3(0.04); // Dielectric
     F0 = mix(F0, albedo, metallic);
-    
 
-    vec3 ambient = lighting.ambient.rgb * lighting.ambient.a * albedo;
+    float NdotV = max(dot(N, V), 0.0);
+    vec3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
+    vec3 kS = F;
+    vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+
+    vec3 ambient = lighting.ambient.rgb * lighting.ambient.a * albedo * kD;
     vec3 Lo = vec3(0.0);
     int light_count = lighting.light_info.x;
     for (int i = 0; i < light_count && i < MAX_LIGHTS; i++) {
@@ -166,7 +194,19 @@ void main() {
         }
     }
 
-    vec3 color = ambient + Lo;
+    vec3 R = reflect(-V, N);
+    int env_mips = textureQueryLevels(prefilteredEnvMap);
+    float max_mip = float(max(env_mips - 1, 0));
+    vec3 prefiltered = textureLod(prefilteredEnvMap, R, roughness * max_mip).rgb;
+    vec2 env_brdf = texture(brdfLUT, vec2(NdotV, roughness)).rg;
+    float ibl_intensity = lighting.ibl_params.x;
+    float ibl_diffuse = ibl_intensity * lighting.ibl_params.y;
+    float ibl_specular = ibl_intensity * lighting.ibl_params.z;
+    vec3 specular_ibl = prefiltered * (F * env_brdf.x + env_brdf.y) * ibl_specular;
+    vec3 irradiance = texture(irradianceMap, N).rgb;
+    vec3 diffuse_ibl = irradiance * albedo * kD * ibl_diffuse;
+
+    vec3 color = ambient + Lo + diffuse_ibl + specular_ibl;
     
     // HDR tonemapping (Reinhard)
     color = color / (color + vec3(1.0));

@@ -12,6 +12,9 @@ int ShowOpenFileDialog(char* out_path, int max_len,
                        const char* filter_desc,
                        const char** extensions, int ext_count);
 
+int ShowOpenDirectoryDialog(char* out_path, int max_len,
+                            const char* title);
+
 int ShowSaveFileDialog(char* out_path, int max_len,
                        const char* default_name,
                        const char* filter_desc);

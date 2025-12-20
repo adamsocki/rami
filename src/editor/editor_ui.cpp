@@ -4,6 +4,7 @@
 #include "../log.h"
 #include "../scripts/script_registry.h"
 #include "../systems/camera_system.h"
+#include "../systems/light_system.h"
 #include "../vulkan.h"
 #include "../platform/file_dialog.h"
 #include "../../external/imgui/imgui.h"
@@ -1038,6 +1039,15 @@ void RenderLevelSettingsPanel(void) {
             strncpy(g_editor_state.level->components.background.skybox_path, skybox_buf, 256);
             bg_changed = true;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...")) {
+            char dir_path[256];
+            if (ShowOpenDirectoryDialog(dir_path, sizeof(dir_path), "Select Skybox Folder")) {
+                strncpy(g_editor_state.level->components.background.skybox_path, dir_path, 256);
+                g_editor_state.level->components.background.skybox_path[255] = '\0';
+                bg_changed = true;
+            }
+        }
         
         bg_changed |= ImGui::Checkbox("Use Skybox", (bool*)&g_editor_state.level->components.background.use_skybox);
         
@@ -1205,6 +1215,14 @@ void RenderDebugPanel(void) {
                 ImGui::Text("Material Count: %u", vk->material_count);
                 ImGui::Text("Texture Count: %u", vk->texture_count);
             }
+
+            int ibl_enabled = g_light_system.ibl_intensity > 0.5f;
+            if (ImGui::Checkbox("Enable IBL", (bool*)&ibl_enabled)) {
+                g_light_system.ibl_intensity = ibl_enabled ? 1.0f : 0.0f;
+            }
+            ImGui::DragFloat("IBL Intensity", &g_light_system.ibl_intensity, 0.05f, 0.0f, 5.0f);
+            ImGui::DragFloat("IBL Diffuse Scale", &g_light_system.ibl_diffuse_scale, 0.05f, 0.0f, 2.0f);
+            ImGui::DragFloat("IBL Specular Scale", &g_light_system.ibl_specular_scale, 0.05f, 0.0f, 2.0f);
         }
 
         // Debug visualization section

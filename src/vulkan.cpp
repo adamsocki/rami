@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef RAMI_HAS_KTX
+#include <ktx.h>
+#include <ktxvulkan.h>
+#endif
+
 #include "vulkan.h"
 #include "log.h"
 #include "math_util.h"
@@ -16,40 +21,41 @@
 #include "systems/camera_system.h"
 #include "systems/light_system.h"
 #include "core/model_cache.h"
+#include "../external/stb_image.h"
 
-// Cube vertices with position, normal, UV, and color
+// Cube vertices with position, normal, tangent, UV, and color
 // Each face has its own vertices for proper normals
 static const struct Vertex cube_vertices[] = {
     // Back face (normal: 0, 0, -1)
-    {{-0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 0.0f}, {0.8f, 0.2f, 0.2f}},
-    {{ 0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 0.0f}, {0.8f, 0.2f, 0.2f}},
-    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 1.0f}, {0.8f, 0.2f, 0.2f}},
-    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 1.0f}, {0.8f, 0.2f, 0.2f}},
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}, {0.8f, 0.2f, 0.2f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}, {0.8f, 0.2f, 0.2f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}, {0.8f, 0.2f, 0.2f}},
+    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}, {0.8f, 0.2f, 0.2f}},
     // Front face (normal: 0, 0, 1)
-    {{-0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {0.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},
-    {{ 0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {1.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},
-    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {1.0f, 1.0f}, {0.2f, 0.8f, 0.2f}},
-    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {0.0f, 1.0f}, {0.2f, 0.8f, 0.2f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 0.0f}, {0.2f, 0.8f, 0.2f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 1.0f}, {0.2f, 0.8f, 0.2f}},
+    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 1.0f}, {0.2f, 0.8f, 0.2f}},
     // Left face (normal: -1, 0, 0)
-    {{-0.5f, -0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}, {0.2f, 0.2f, 0.8f}},
-    {{-0.5f, -0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}, {0.2f, 0.2f, 0.8f}},
-    {{-0.5f,  0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}, {0.2f, 0.2f, 0.8f}},
-    {{-0.5f,  0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}, {0.2f, 0.2f, 0.8f}},
+    {{-0.5f, -0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {0.0f, 0.0f}, {0.2f, 0.2f, 0.8f}},
+    {{-0.5f, -0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {1.0f, 0.0f}, {0.2f, 0.2f, 0.8f}},
+    {{-0.5f,  0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {1.0f, 1.0f}, {0.2f, 0.2f, 0.8f}},
+    {{-0.5f,  0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {0.0f, 1.0f}, {0.2f, 0.2f, 0.8f}},
     // Right face (normal: 1, 0, 0)
-    {{ 0.5f, -0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}, {0.8f, 0.8f, 0.2f}},
-    {{ 0.5f, -0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}, {0.8f, 0.8f, 0.2f}},
-    {{ 0.5f,  0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}, {0.8f, 0.8f, 0.2f}},
-    {{ 0.5f,  0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}, {0.8f, 0.8f, 0.2f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {0.0f, 0.0f}, {0.8f, 0.8f, 0.2f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {1.0f, 0.0f}, {0.8f, 0.8f, 0.2f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {1.0f, 1.0f}, {0.8f, 0.8f, 0.2f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {0.0f, 1.0f}, {0.8f, 0.8f, 0.2f}},
     // Bottom face (normal: 0, -1, 0)
-    {{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 0.0f}, {0.8f, 0.2f, 0.8f}},
-    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 0.0f}, {0.8f, 0.2f, 0.8f}},
-    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 1.0f}, {0.8f, 0.2f, 0.8f}},
-    {{-0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 1.0f}, {0.8f, 0.2f, 0.8f}},
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 0.0f}, {0.8f, 0.2f, 0.8f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 0.0f}, {0.8f, 0.2f, 0.8f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 1.0f}, {0.8f, 0.2f, 0.8f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 1.0f}, {0.8f, 0.2f, 0.8f}},
     // Top face (normal: 0, 1, 0)
-    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, {0.0f, 0.0f}, {0.2f, 0.8f, 0.8f}},
-    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, {1.0f, 0.0f}, {0.2f, 0.8f, 0.8f}},
-    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, {1.0f, 1.0f}, {0.2f, 0.8f, 0.8f}},
-    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, {0.0f, 1.0f}, {0.2f, 0.8f, 0.8f}},
+    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}, {0.2f, 0.8f, 0.8f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}, {0.2f, 0.8f, 0.8f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}, {0.2f, 0.8f, 0.8f}},
+    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}, {0.2f, 0.8f, 0.8f}},
 };
 
 // Cube indices (36 indices for 12 triangles, 2 per face)
@@ -240,11 +246,20 @@ static VkFormat find_supported_format(const VkFormat* candidates, uint32_t candi
 static VkFormat find_depth_format(void);
 static void create_descriptor_set_layout(void);
 static void create_lighting_descriptor_set_layout(void);
+static void create_ibl_descriptor_set_layout(void);
 static void create_descriptor_pool(void);
 static void create_default_textures(void);
+static void create_default_ibl_resources(void);
 static void create_default_descriptor_set(void);
 static void create_lighting_descriptors(void);
+static void create_ibl_descriptor_pool(void);
+static void create_ibl_descriptor_set(void);
+static void update_ibl_descriptor_set(void);
+static void destroy_cubemap(struct CubemapTexture* cubemap);
+static void destroy_texture_resource(struct Texture* texture);
 static void create_instance_buffer(void);
+static void transition_image_layout(VkImage image, VkFormat format, VkImageLayout old_layout, VkImageLayout new_layout);
+static void copy_buffer_to_image(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height);
 static void update_lighting_ubo(uint32_t frame_index);
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
@@ -829,6 +844,31 @@ static FileData read_file(const char* filename) {
     return result;
 }
 
+static FileData read_file_quiet(const char* filename) {
+    FileData result = {NULL, 0};
+    FILE* file = fopen(filename, "rb");
+    if (!file) {
+        return result;
+    }
+
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+
+    char* buffer = (char*)malloc(size);
+    if (!buffer) {
+        fclose(file);
+        return result;
+    }
+
+    size_t read_size = fread(buffer, 1, size, file);
+    fclose(file);
+
+    result.data = buffer;
+    result.size = read_size;
+    return result;
+}
+
 static VkShaderModule create_shader_module(const FileData* code) {
     VkShaderModuleCreateInfo create_info = {};
     create_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -906,6 +946,30 @@ static void create_lighting_descriptor_set_layout() {
     }
 
     LOG_SYSTEM("Created lighting descriptor set layout\n");
+}
+
+static void create_ibl_descriptor_set_layout() {
+    VkDescriptorSetLayoutBinding bindings[3];
+    for (int i = 0; i < 3; i++) {
+        bindings[i] = {};
+        bindings[i].binding = (uint32_t)i;
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[i].pImmutableSamplers = NULL;
+    }
+
+    VkDescriptorSetLayoutCreateInfo layout_info = {};
+    layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layout_info.bindingCount = 3;
+    layout_info.pBindings = bindings;
+
+    if (vkCreateDescriptorSetLayout(vk_ctx->device, &layout_info, NULL, &vk_ctx->ibl_descriptor_set_layout) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create IBL descriptor set layout\n");
+        return;
+    }
+
+    LOG_SYSTEM("Created IBL descriptor set layout\n");
 }
 
 static void create_descriptor_pool() {
@@ -1008,24 +1072,121 @@ static void create_lighting_descriptors() {
     LOG_SYSTEM("Created lighting UBO buffers and descriptors (%d frames)\n", MAX_FRAMES_IN_FLIGHT);
 }
 
-static void create_default_textures() {
-    // Create a 1x1 white texture as fallback
-    unsigned char white_pixel[4] = {255, 255, 255, 255};
-    
+static void create_ibl_descriptor_pool() {
+    VkDescriptorPoolSize pool_size = {};
+    pool_size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    pool_size.descriptorCount = 3;
+
+    VkDescriptorPoolCreateInfo pool_info = {};
+    pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    pool_info.poolSizeCount = 1;
+    pool_info.pPoolSizes = &pool_size;
+    pool_info.maxSets = 1;
+
+    if (vkCreateDescriptorPool(vk_ctx->device, &pool_info, NULL, &vk_ctx->ibl_descriptor_pool) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create IBL descriptor pool\n");
+        return;
+    }
+
+    LOG_SYSTEM("Created IBL descriptor pool\n");
+}
+
+static void create_ibl_descriptor_set() {
+    if (vk_ctx->ibl_descriptor_pool == VK_NULL_HANDLE) {
+        fprintf(stderr, "IBL descriptor pool not initialized\n");
+        return;
+    }
+    if (vk_ctx->ibl_descriptor_set_layout == VK_NULL_HANDLE) {
+        fprintf(stderr, "IBL descriptor set layout not initialized\n");
+        return;
+    }
+    if (vk_ctx->env_prefiltered_cubemap.view == VK_NULL_HANDLE ||
+        vk_ctx->env_prefiltered_cubemap.sampler == VK_NULL_HANDLE ||
+        vk_ctx->env_irradiance_cubemap.view == VK_NULL_HANDLE ||
+        vk_ctx->env_irradiance_cubemap.sampler == VK_NULL_HANDLE ||
+        vk_ctx->brdf_lut_texture.view == VK_NULL_HANDLE ||
+        vk_ctx->brdf_lut_texture.sampler == VK_NULL_HANDLE) {
+        fprintf(stderr, "IBL textures not initialized\n");
+        return;
+    }
+
+    VkDescriptorSetAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc_info.descriptorPool = vk_ctx->ibl_descriptor_pool;
+    alloc_info.descriptorSetCount = 1;
+    alloc_info.pSetLayouts = &vk_ctx->ibl_descriptor_set_layout;
+
+    if (vkAllocateDescriptorSets(vk_ctx->device, &alloc_info, &vk_ctx->ibl_descriptor_set) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate IBL descriptor set\n");
+        return;
+    }
+
+    update_ibl_descriptor_set();
+}
+
+static void update_ibl_descriptor_set() {
+    if (!vk_ctx) return;
+    if (vk_ctx->ibl_descriptor_set == VK_NULL_HANDLE) return;
+    if (vk_ctx->env_prefiltered_cubemap.view == VK_NULL_HANDLE ||
+        vk_ctx->env_prefiltered_cubemap.sampler == VK_NULL_HANDLE ||
+        vk_ctx->env_irradiance_cubemap.view == VK_NULL_HANDLE ||
+        vk_ctx->env_irradiance_cubemap.sampler == VK_NULL_HANDLE ||
+        vk_ctx->brdf_lut_texture.view == VK_NULL_HANDLE ||
+        vk_ctx->brdf_lut_texture.sampler == VK_NULL_HANDLE) {
+        fprintf(stderr, "IBL textures not initialized\n");
+        return;
+    }
+
+    VkDescriptorImageInfo image_infos[3];
+    image_infos[0] = {};
+    image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[0].imageView = vk_ctx->env_prefiltered_cubemap.view;
+    image_infos[0].sampler = vk_ctx->env_prefiltered_cubemap.sampler;
+
+    image_infos[1] = {};
+    image_infos[1].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[1].imageView = vk_ctx->env_irradiance_cubemap.view;
+    image_infos[1].sampler = vk_ctx->env_irradiance_cubemap.sampler;
+
+    image_infos[2] = {};
+    image_infos[2].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[2].imageView = vk_ctx->brdf_lut_texture.view;
+    image_infos[2].sampler = vk_ctx->brdf_lut_texture.sampler;
+
+    VkWriteDescriptorSet writes[3];
+    for (int i = 0; i < 3; i++) {
+        writes[i] = {};
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = vk_ctx->ibl_descriptor_set;
+        writes[i].dstBinding = (uint32_t)i;
+        writes[i].dstArrayElement = 0;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[i].descriptorCount = 1;
+        writes[i].pImageInfo = &image_infos[i];
+    }
+
+    vkUpdateDescriptorSets(vk_ctx->device, 3, writes, 0, NULL);
+
+    LOG_SYSTEM("Updated IBL descriptor set\n");
+}
+
+static void create_solid_texture(struct Texture* texture, const unsigned char pixel[4],
+                                 VkFormat format, const char* label) {
+    if (!texture) return;
+
     VkDeviceSize image_size = 4;
-    
+
     VkBuffer staging_buffer;
     VkDeviceMemory staging_memory;
     CreateBuffer(image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                  &staging_buffer, &staging_memory);
-    
+
     void* data;
     vkMapMemory(vk_ctx->device, staging_memory, 0, image_size, 0, &data);
-    memcpy(data, white_pixel, image_size);
+    memcpy(data, pixel, image_size);
     vkUnmapMemory(vk_ctx->device, staging_memory);
-    
-    // Create image
+
     VkImageCreateInfo image_info = {};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -1034,27 +1195,26 @@ static void create_default_textures() {
     image_info.extent.depth = 1;
     image_info.mipLevels = 1;
     image_info.arrayLayers = 1;
-    image_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+    image_info.format = format;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    
-    vkCreateImage(vk_ctx->device, &image_info, NULL, &vk_ctx->default_white_texture.image);
-    
+
+    vkCreateImage(vk_ctx->device, &image_info, NULL, &texture->image);
+
     VkMemoryRequirements mem_requirements;
-    vkGetImageMemoryRequirements(vk_ctx->device, vk_ctx->default_white_texture.image, &mem_requirements);
-    
+    vkGetImageMemoryRequirements(vk_ctx->device, texture->image, &mem_requirements);
+
     VkMemoryAllocateInfo alloc_info = {};
     alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc_info.allocationSize = mem_requirements.size;
     alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    
-    vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &vk_ctx->default_white_texture.memory);
-    vkBindImageMemory(vk_ctx->device, vk_ctx->default_white_texture.image, vk_ctx->default_white_texture.memory, 0);
-    
-    // Transition and copy (using inline commands for simplicity)
+
+    vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &texture->memory);
+    vkBindImageMemory(vk_ctx->device, texture->image, texture->memory, 0);
+
     VkCommandBuffer cmd;
     VkCommandBufferAllocateInfo cmd_alloc = {};
     cmd_alloc.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -1062,20 +1222,19 @@ static void create_default_textures() {
     cmd_alloc.commandPool = vk_ctx->command_pool;
     cmd_alloc.commandBufferCount = 1;
     vkAllocateCommandBuffers(vk_ctx->device, &cmd_alloc, &cmd);
-    
+
     VkCommandBufferBeginInfo begin_info = {};
     begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cmd, &begin_info);
-    
-    // Transition to transfer dst
+
     VkImageMemoryBarrier barrier = {};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = vk_ctx->default_white_texture.image;
+    barrier.image = texture->image;
     barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = 1;
@@ -1083,24 +1242,24 @@ static void create_default_textures() {
     barrier.subresourceRange.layerCount = 1;
     barrier.srcAccessMask = 0;
     barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
-    
-    // Copy buffer to image
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, NULL, 0, NULL, 1, &barrier);
+
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
     region.imageExtent = {1, 1, 1};
-    vkCmdCopyBufferToImage(cmd, staging_buffer, vk_ctx->default_white_texture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    
-    // Transition to shader read
+    vkCmdCopyBufferToImage(cmd, staging_buffer, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
     barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
-    
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         0, 0, NULL, 0, NULL, 1, &barrier);
+
     vkEndCommandBuffer(cmd);
-    
+
     VkSubmitInfo submit = {};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
@@ -1108,24 +1267,22 @@ static void create_default_textures() {
     vkQueueSubmit(vk_ctx->graphics_queue, 1, &submit, VK_NULL_HANDLE);
     vkQueueWaitIdle(vk_ctx->graphics_queue);
     vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &cmd);
-    
+
     vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
     vkFreeMemory(vk_ctx->device, staging_memory, NULL);
-    
-    // Create image view
+
     VkImageViewCreateInfo view_info = {};
     view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view_info.image = vk_ctx->default_white_texture.image;
+    view_info.image = texture->image;
     view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view_info.format = VK_FORMAT_R8G8B8A8_SRGB;
+    view_info.format = format;
     view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     view_info.subresourceRange.baseMipLevel = 0;
     view_info.subresourceRange.levelCount = 1;
     view_info.subresourceRange.baseArrayLayer = 0;
     view_info.subresourceRange.layerCount = 1;
-    vkCreateImageView(vk_ctx->device, &view_info, NULL, &vk_ctx->default_white_texture.view);
-    
-    // Create sampler
+    vkCreateImageView(vk_ctx->device, &view_info, NULL, &texture->view);
+
     VkSamplerCreateInfo sampler_info = {};
     sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     sampler_info.magFilter = VK_FILTER_NEAREST;
@@ -1138,12 +1295,1118 @@ static void create_default_textures() {
     sampler_info.unnormalizedCoordinates = VK_FALSE;
     sampler_info.compareEnable = VK_FALSE;
     sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &vk_ctx->default_white_texture.sampler);
-    
-    vk_ctx->default_white_texture.width = 1;
-    vk_ctx->default_white_texture.height = 1;
-    
-    LOG_SYSTEM("Created default white texture\n");
+    vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &texture->sampler);
+
+    texture->width = 1;
+    texture->height = 1;
+
+    LOG_SYSTEM("Created %s\n", label);
+}
+
+static int create_texture_resource_from_pixels(struct Texture* texture, const unsigned char* pixels,
+                                               uint32_t width, uint32_t height, uint32_t channels,
+                                               VkFormat format, VkSamplerAddressMode address_mode) {
+    if (!texture || !pixels || width == 0 || height == 0) return 0;
+
+    VkDeviceSize image_size = (VkDeviceSize)width * (VkDeviceSize)height * 4;
+    VkBuffer staging_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    CreateBuffer(image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &staging_buffer, &staging_memory);
+
+    void* data = NULL;
+    if (vkMapMemory(vk_ctx->device, staging_memory, 0, image_size, 0, &data) != VK_SUCCESS) {
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        return 0;
+    }
+
+    if (channels == 4) {
+        memcpy(data, pixels, image_size);
+    } else {
+        unsigned char* dst = (unsigned char*)data;
+        for (uint32_t i = 0; i < width * height; i++) {
+            const unsigned char* src = pixels + i * channels;
+            dst[i * 4 + 0] = src[0];
+            dst[i * 4 + 1] = (channels > 1) ? src[1] : src[0];
+            dst[i * 4 + 2] = (channels > 2) ? src[2] : src[0];
+            dst[i * 4 + 3] = (channels > 3) ? src[3] : 255;
+        }
+    }
+    vkUnmapMemory(vk_ctx->device, staging_memory);
+
+    VkImageCreateInfo image_info = {};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent.width = width;
+    image_info.extent.height = height;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = 1;
+    image_info.format = format;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateImage(vk_ctx->device, &image_info, NULL, &texture->image) != VK_SUCCESS) {
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        return 0;
+    }
+
+    VkMemoryRequirements mem_requirements;
+    vkGetImageMemoryRequirements(vk_ctx->device, texture->image, &mem_requirements);
+
+    VkMemoryAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    if (vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &texture->memory) != VK_SUCCESS) {
+        vkDestroyImage(vk_ctx->device, texture->image, NULL);
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        return 0;
+    }
+
+    vkBindImageMemory(vk_ctx->device, texture->image, texture->memory, 0);
+
+    transition_image_layout(texture->image, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    copy_buffer_to_image(staging_buffer, texture->image, width, height);
+    transition_image_layout(texture->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+    vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+
+    VkImageViewCreateInfo view_info = {};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = texture->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = format;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = 1;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = 1;
+
+    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &texture->view) != VK_SUCCESS) {
+        destroy_texture_resource(texture);
+        return 0;
+    }
+
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = address_mode;
+    sampler_info.addressModeV = address_mode;
+    sampler_info.addressModeW = address_mode;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0f;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.minLod = 0.0f;
+    sampler_info.maxLod = 0.0f;
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &texture->sampler) != VK_SUCCESS) {
+        destroy_texture_resource(texture);
+        return 0;
+    }
+
+    texture->width = width;
+    texture->height = height;
+    return 1;
+}
+
+static void create_default_textures() {
+    unsigned char white_pixel[4] = {255, 255, 255, 255};
+    unsigned char normal_pixel[4] = {128, 128, 255, 255};
+
+    create_solid_texture(&vk_ctx->default_white_texture, white_pixel,
+                         VK_FORMAT_R8G8B8A8_SRGB, "default white texture");
+    create_solid_texture(&vk_ctx->default_normal_texture, normal_pixel,
+                         VK_FORMAT_R8G8B8A8_UNORM, "default normal texture");
+}
+
+#define DEFAULT_ENV_CUBEMAP_SIZE 64
+#define DEFAULT_IRRADIANCE_CUBEMAP_SIZE 32
+
+static uint32_t calc_mip_levels(uint32_t size) {
+    uint32_t levels = 1;
+    while (size > 1) {
+        size >>= 1;
+        levels++;
+    }
+    return levels;
+}
+
+static unsigned char float_to_u8(float value) {
+    if (value < 0.0f) value = 0.0f;
+    if (value > 1.0f) value = 1.0f;
+    return (unsigned char)(value * 255.0f + 0.5f);
+}
+
+static void fill_cubemap_face(unsigned char* dst, uint32_t size, float r, float g, float b, float brightness) {
+    unsigned char cr = float_to_u8(r * brightness);
+    unsigned char cg = float_to_u8(g * brightness);
+    unsigned char cb = float_to_u8(b * brightness);
+    uint32_t pixel_count = size * size;
+    for (uint32_t i = 0; i < pixel_count; i++) {
+        dst[i * 4 + 0] = cr;
+        dst[i * 4 + 1] = cg;
+        dst[i * 4 + 2] = cb;
+        dst[i * 4 + 3] = 255;
+    }
+}
+
+static void transition_image_layout_full(VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
+                                         uint32_t mip_levels, uint32_t layer_count) {
+    VkCommandBuffer command_buffer;
+    VkCommandBufferAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    alloc_info.commandPool = vk_ctx->command_pool;
+    alloc_info.commandBufferCount = 1;
+    vkAllocateCommandBuffers(vk_ctx->device, &alloc_info, &command_buffer);
+
+    VkCommandBufferBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(command_buffer, &begin_info);
+
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = old_layout;
+    barrier.newLayout = new_layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = mip_levels;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = layer_count;
+
+    VkPipelineStageFlags source_stage;
+    VkPipelineStageFlags destination_stage;
+
+    if (old_layout == VK_IMAGE_LAYOUT_UNDEFINED && new_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+        barrier.srcAccessMask = 0;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        source_stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        destination_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    } else if (old_layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && new_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        source_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        destination_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    } else {
+        fprintf(stderr, "Unsupported layout transition\n");
+        vkEndCommandBuffer(command_buffer);
+        vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+        return;
+    }
+
+    vkCmdPipelineBarrier(command_buffer, source_stage, destination_stage, 0, 0, NULL, 0, NULL, 1, &barrier);
+
+    vkEndCommandBuffer(command_buffer);
+
+    VkSubmitInfo submit_info = {};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &command_buffer;
+    vkQueueSubmit(vk_ctx->graphics_queue, 1, &submit_info, VK_NULL_HANDLE);
+    vkQueueWaitIdle(vk_ctx->graphics_queue);
+
+    vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+}
+
+static void copy_buffer_to_image_regions(VkBuffer buffer, VkImage image,
+                                         const VkBufferImageCopy* regions, uint32_t region_count) {
+    VkCommandBuffer command_buffer;
+    VkCommandBufferAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    alloc_info.commandPool = vk_ctx->command_pool;
+    alloc_info.commandBufferCount = 1;
+    vkAllocateCommandBuffers(vk_ctx->device, &alloc_info, &command_buffer);
+
+    VkCommandBufferBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(command_buffer, &begin_info);
+
+    vkCmdCopyBufferToImage(command_buffer, buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           region_count, regions);
+
+    vkEndCommandBuffer(command_buffer);
+
+    VkSubmitInfo submit_info = {};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &command_buffer;
+    vkQueueSubmit(vk_ctx->graphics_queue, 1, &submit_info, VK_NULL_HANDLE);
+    vkQueueWaitIdle(vk_ctx->graphics_queue);
+
+    vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+}
+
+static void create_prefiltered_env_cubemap(struct CubemapTexture* cubemap, uint32_t size) {
+    if (!cubemap || size == 0) return;
+
+    uint32_t mip_levels = calc_mip_levels(size);
+    size_t total_size = 0;
+    for (uint32_t mip = 0; mip < mip_levels; mip++) {
+        uint32_t mip_size = size >> mip;
+        if (mip_size == 0) mip_size = 1;
+        total_size += (size_t)mip_size * (size_t)mip_size * 4 * 6;
+    }
+
+    unsigned char* pixels = (unsigned char*)malloc(total_size);
+    if (!pixels) {
+        fprintf(stderr, "Failed to allocate prefiltered cubemap data\n");
+        return;
+    }
+
+    uint32_t region_count = mip_levels * 6;
+    VkBufferImageCopy* regions = (VkBufferImageCopy*)malloc(region_count * sizeof(VkBufferImageCopy));
+    if (!regions) {
+        fprintf(stderr, "Failed to allocate cubemap regions\n");
+        free(pixels);
+        return;
+    }
+
+    const float face_colors[6][3] = {
+        {1.0f, 0.2f, 0.2f},  // +X
+        {0.2f, 1.0f, 0.2f},  // -X
+        {0.2f, 0.2f, 1.0f},  // +Y
+        {1.0f, 1.0f, 0.2f},  // -Y
+        {1.0f, 0.2f, 1.0f},  // +Z
+        {0.2f, 1.0f, 1.0f}   // -Z
+    };
+
+    size_t offset = 0;
+    uint32_t region_index = 0;
+    for (uint32_t mip = 0; mip < mip_levels; mip++) {
+        uint32_t mip_size = size >> mip;
+        if (mip_size == 0) mip_size = 1;
+        float mip_t = (mip_levels > 1) ? ((float)mip / (float)(mip_levels - 1)) : 0.0f;
+        float brightness = 1.0f - 0.5f * mip_t;
+        size_t face_size = (size_t)mip_size * (size_t)mip_size * 4;
+
+        for (uint32_t face = 0; face < 6; face++) {
+            fill_cubemap_face(pixels + offset, mip_size,
+                              face_colors[face][0], face_colors[face][1], face_colors[face][2],
+                              brightness);
+
+            VkBufferImageCopy* region = &regions[region_index++];
+            region->bufferOffset = offset;
+            region->bufferRowLength = 0;
+            region->bufferImageHeight = 0;
+            region->imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region->imageSubresource.mipLevel = mip;
+            region->imageSubresource.baseArrayLayer = face;
+            region->imageSubresource.layerCount = 1;
+            region->imageOffset.x = 0;
+            region->imageOffset.y = 0;
+            region->imageOffset.z = 0;
+            region->imageExtent.width = mip_size;
+            region->imageExtent.height = mip_size;
+            region->imageExtent.depth = 1;
+
+            offset += face_size;
+        }
+    }
+
+    VkBuffer staging_buffer;
+    VkDeviceMemory staging_memory;
+    CreateBuffer((VkDeviceSize)total_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &staging_buffer, &staging_memory);
+
+    void* data = NULL;
+    if (vkMapMemory(vk_ctx->device, staging_memory, 0, (VkDeviceSize)total_size, 0, &data) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to map prefiltered cubemap staging buffer\n");
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return;
+    }
+    memcpy(data, pixels, total_size);
+    vkUnmapMemory(vk_ctx->device, staging_memory);
+
+    VkImageCreateInfo image_info = {};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent.width = size;
+    image_info.extent.height = size;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = mip_levels;
+    image_info.arrayLayers = 6;
+    image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateImage(vk_ctx->device, &image_info, NULL, &cubemap->image) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap image\n");
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return;
+    }
+
+    VkMemoryRequirements mem_requirements;
+    vkGetImageMemoryRequirements(vk_ctx->device, cubemap->image, &mem_requirements);
+
+    VkMemoryAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    if (vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &cubemap->memory) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate prefiltered cubemap memory\n");
+        vkDestroyImage(vk_ctx->device, cubemap->image, NULL);
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return;
+    }
+
+    vkBindImageMemory(vk_ctx->device, cubemap->image, cubemap->memory, 0);
+
+    transition_image_layout_full(cubemap->image, VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mip_levels, 6);
+    copy_buffer_to_image_regions(staging_buffer, cubemap->image, regions, region_count);
+    transition_image_layout_full(cubemap->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, mip_levels, 6);
+
+    vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+    vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+    free(pixels);
+    free(regions);
+
+    VkImageViewCreateInfo view_info = {};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = cubemap->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    view_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = mip_levels;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = 6;
+
+    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &cubemap->view) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap image view\n");
+        destroy_cubemap(cubemap);
+        return;
+    }
+
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0f;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.minLod = 0.0f;
+    sampler_info.maxLod = (float)(mip_levels - 1);
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &cubemap->sampler) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap sampler\n");
+        destroy_cubemap(cubemap);
+        return;
+    }
+
+    cubemap->size = size;
+    cubemap->mip_levels = mip_levels;
+
+    LOG_SYSTEM("Created prefiltered environment cubemap (%ux%u, %u mips)\n", size, size, mip_levels);
+}
+
+static void destroy_cubemap(struct CubemapTexture* cubemap) {
+    if (!cubemap) return;
+    if (cubemap->sampler != VK_NULL_HANDLE) {
+        vkDestroySampler(vk_ctx->device, cubemap->sampler, NULL);
+        cubemap->sampler = VK_NULL_HANDLE;
+    }
+    if (cubemap->view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, cubemap->view, NULL);
+        cubemap->view = VK_NULL_HANDLE;
+    }
+    if (cubemap->image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, cubemap->image, NULL);
+        cubemap->image = VK_NULL_HANDLE;
+    }
+    if (cubemap->memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, cubemap->memory, NULL);
+        cubemap->memory = VK_NULL_HANDLE;
+    }
+    cubemap->size = 0;
+    cubemap->mip_levels = 0;
+}
+
+static void destroy_texture_resource(struct Texture* texture) {
+    if (!texture) return;
+    if (texture->sampler != VK_NULL_HANDLE) {
+        vkDestroySampler(vk_ctx->device, texture->sampler, NULL);
+        texture->sampler = VK_NULL_HANDLE;
+    }
+    if (texture->view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, texture->view, NULL);
+        texture->view = VK_NULL_HANDLE;
+    }
+    if (texture->image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, texture->image, NULL);
+        texture->image = VK_NULL_HANDLE;
+    }
+    if (texture->memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, texture->memory, NULL);
+        texture->memory = VK_NULL_HANDLE;
+    }
+    texture->width = 0;
+    texture->height = 0;
+}
+
+static void create_default_ibl_resources() {
+    unsigned char brdf_pixel[4] = {255, 255, 255, 255};
+
+    create_prefiltered_env_cubemap(&vk_ctx->env_prefiltered_cubemap, DEFAULT_ENV_CUBEMAP_SIZE);
+    create_prefiltered_env_cubemap(&vk_ctx->env_irradiance_cubemap, DEFAULT_IRRADIANCE_CUBEMAP_SIZE);
+    create_solid_texture(&vk_ctx->brdf_lut_texture, brdf_pixel,
+                         VK_FORMAT_R8G8B8A8_UNORM, "default BRDF LUT texture");
+}
+
+static int file_exists(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (!file) return 0;
+    fclose(file);
+    return 1;
+}
+
+static int build_env_path(char* out, size_t out_size, const char* dir_path, const char* filename) {
+    if (!out || !dir_path || !filename || out_size == 0) return 0;
+    size_t len = strlen(dir_path);
+    const char* slash = (len > 0 && (dir_path[len - 1] == '/' || dir_path[len - 1] == '\\')) ? "" : "/";
+    int written = snprintf(out, out_size, "%s%s%s", dir_path, slash, filename);
+    return (written > 0 && (size_t)written < out_size);
+}
+
+static int select_env_file(char* out, size_t out_size, const char* dir_path, const char* base_name) {
+    if (!out || !dir_path || !base_name) return 0;
+    char filename[128];
+
+    int written = snprintf(filename, sizeof(filename), "%s.ktx2", base_name);
+    if (written > 0 && (size_t)written < sizeof(filename)) {
+        if (build_env_path(out, out_size, dir_path, filename) && file_exists(out)) {
+            return 1;
+        }
+    }
+
+    written = snprintf(filename, sizeof(filename), "%s.ktx", base_name);
+    if (written > 0 && (size_t)written < sizeof(filename)) {
+        if (build_env_path(out, out_size, dir_path, filename) && file_exists(out)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+#ifdef RAMI_HAS_KTX
+static int create_ktx_cubemap_view_and_sampler(const ktxVulkanTexture* vk_tex, struct CubemapTexture* out) {
+    if (!vk_tex || !out) return 0;
+
+    VkImageView view = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+
+    VkImageViewCreateInfo view_info = {};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = vk_tex->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    view_info.format = vk_tex->imageFormat;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = vk_tex->levelCount;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = 6;
+
+    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &view) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create KTX cubemap view\n");
+        return 0;
+    }
+
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0f;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.minLod = 0.0f;
+    sampler_info.maxLod = (vk_tex->levelCount > 0) ? (float)(vk_tex->levelCount - 1) : 0.0f;
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &sampler) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create KTX cubemap sampler\n");
+        vkDestroyImageView(vk_ctx->device, view, NULL);
+        return 0;
+    }
+
+    out->image = vk_tex->image;
+    out->memory = vk_tex->deviceMemory;
+    out->view = view;
+    out->sampler = sampler;
+    out->size = vk_tex->width;
+    out->mip_levels = vk_tex->levelCount;
+
+    return 1;
+}
+
+static int create_ktx_texture2d_view_and_sampler(const ktxVulkanTexture* vk_tex, struct Texture* out) {
+    if (!vk_tex || !out) return 0;
+
+    VkImageView view = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+
+    VkImageViewCreateInfo view_info = {};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = vk_tex->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view_info.format = vk_tex->imageFormat;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = vk_tex->levelCount;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = vk_tex->layerCount;
+
+    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &view) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create KTX texture view\n");
+        return 0;
+    }
+
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0f;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.minLod = 0.0f;
+    sampler_info.maxLod = (vk_tex->levelCount > 0) ? (float)(vk_tex->levelCount - 1) : 0.0f;
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &sampler) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create KTX texture sampler\n");
+        vkDestroyImageView(vk_ctx->device, view, NULL);
+        return 0;
+    }
+
+    out->image = vk_tex->image;
+    out->memory = vk_tex->deviceMemory;
+    out->view = view;
+    out->sampler = sampler;
+    out->width = vk_tex->width;
+    out->height = vk_tex->height;
+
+    return 1;
+}
+
+static int load_ktx2_cubemap(const char* path, struct CubemapTexture* out) {
+    if (!path || !out) return 0;
+
+    ktxTexture* ktx = NULL;
+    KTX_error_code rc = ktxTexture_CreateFromNamedFile(path, KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &ktx);
+    if (rc != KTX_SUCCESS || !ktx) {
+        fprintf(stderr, "KTX load failed: %s\n", path);
+        return 0;
+    }
+
+    if (!ktx->isCubemap || ktx->numFaces != 6 || ktx->numLayers != 1) {
+        fprintf(stderr, "KTX cubemap expected: %s\n", path);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanDeviceInfo device_info;
+    rc = ktxVulkanDeviceInfo_Construct(&device_info, vk_ctx->physical_device, vk_ctx->device,
+                                       vk_ctx->graphics_queue, vk_ctx->command_pool, NULL);
+    if (rc != KTX_SUCCESS) {
+        fprintf(stderr, "KTX Vulkan init failed: %s\n", path);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanTexture vk_tex;
+    rc = ktxTexture_VkUploadEx(ktx, &device_info, &vk_tex,
+                               VK_IMAGE_TILING_OPTIMAL,
+                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (rc != KTX_SUCCESS) {
+        fprintf(stderr, "KTX Vulkan upload failed: %s\n", path);
+        ktxVulkanDeviceInfo_Destruct(&device_info);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    if (!create_ktx_cubemap_view_and_sampler(&vk_tex, out)) {
+        ktxVulkanTexture_Destruct(&vk_tex, vk_ctx->device, NULL);
+        ktxVulkanDeviceInfo_Destruct(&device_info);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanDeviceInfo_Destruct(&device_info);
+    ktxTexture_Destroy(ktx);
+    return 1;
+}
+
+static int load_ktx2_texture2d(const char* path, struct Texture* out) {
+    if (!path || !out) return 0;
+
+    ktxTexture* ktx = NULL;
+    KTX_error_code rc = ktxTexture_CreateFromNamedFile(path, KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &ktx);
+    if (rc != KTX_SUCCESS || !ktx) {
+        fprintf(stderr, "KTX load failed: %s\n", path);
+        return 0;
+    }
+
+    if (ktx->isCubemap || ktx->numFaces != 1 || ktx->numLayers != 1) {
+        fprintf(stderr, "KTX 2D texture expected: %s\n", path);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanDeviceInfo device_info;
+    rc = ktxVulkanDeviceInfo_Construct(&device_info, vk_ctx->physical_device, vk_ctx->device,
+                                       vk_ctx->graphics_queue, vk_ctx->command_pool, NULL);
+    if (rc != KTX_SUCCESS) {
+        fprintf(stderr, "KTX Vulkan init failed: %s\n", path);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanTexture vk_tex;
+    rc = ktxTexture_VkUploadEx(ktx, &device_info, &vk_tex,
+                               VK_IMAGE_TILING_OPTIMAL,
+                               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (rc != KTX_SUCCESS) {
+        fprintf(stderr, "KTX Vulkan upload failed: %s\n", path);
+        ktxVulkanDeviceInfo_Destruct(&device_info);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    if (!create_ktx_texture2d_view_and_sampler(&vk_tex, out)) {
+        ktxVulkanTexture_Destruct(&vk_tex, vk_ctx->device, NULL);
+        ktxVulkanDeviceInfo_Destruct(&device_info);
+        ktxTexture_Destroy(ktx);
+        return 0;
+    }
+
+    ktxVulkanDeviceInfo_Destruct(&device_info);
+    ktxTexture_Destroy(ktx);
+    return 1;
+}
+#endif
+
+static int load_brdf_lut_image(const char* path, struct Texture* out) {
+    if (!path || !out) return 0;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(path, &width, &height, &channels, 4);
+    if (!pixels) {
+        fprintf(stderr, "Failed to load BRDF LUT image: %s\n", path);
+        return 0;
+    }
+
+    int ok = create_texture_resource_from_pixels(out, pixels, (uint32_t)width, (uint32_t)height, 4,
+                                                 VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    stbi_image_free(pixels);
+    if (!ok) {
+        fprintf(stderr, "Failed to create BRDF LUT texture from %s\n", path);
+        return 0;
+    }
+
+    return 1;
+}
+
+static int load_ibl_from_ktx2(const char* dir_path,
+                              struct CubemapTexture* prefiltered,
+                              struct CubemapTexture* irradiance,
+                              struct Texture* brdf_lut) {
+#ifdef RAMI_HAS_KTX
+    if (!dir_path || !prefiltered || !irradiance || !brdf_lut) return 0;
+
+    char prefiltered_path[512];
+    char irradiance_path[512];
+    char brdf_path[512];
+
+    if (!select_env_file(prefiltered_path, sizeof(prefiltered_path), dir_path, "prefiltered") ||
+        !select_env_file(irradiance_path, sizeof(irradiance_path), dir_path, "irradiance") ||
+        !select_env_file(brdf_path, sizeof(brdf_path), dir_path, "brdf_lut")) {
+        fprintf(stderr, "Missing IBL files in %s\n", dir_path);
+        return 0;
+    }
+
+    if (!load_ktx2_cubemap(prefiltered_path, prefiltered)) {
+        return 0;
+    }
+    if (!load_ktx2_cubemap(irradiance_path, irradiance)) {
+        destroy_cubemap(prefiltered);
+        return 0;
+    }
+    if (!load_ktx2_texture2d(brdf_path, brdf_lut)) {
+        fprintf(stderr, "KTX BRDF LUT load failed, trying image decode: %s\n", brdf_path);
+        if (!load_brdf_lut_image(brdf_path, brdf_lut)) {
+            destroy_cubemap(prefiltered);
+            destroy_cubemap(irradiance);
+            return 0;
+        }
+    }
+
+    LOG_SYSTEM("Loaded IBL KTX2 assets from %s\n", dir_path);
+    return 1;
+#else
+    (void)dir_path;
+    (void)prefiltered;
+    (void)irradiance;
+    (void)brdf_lut;
+    return 0;
+#endif
+}
+
+static int build_prefilter_path(char* out, size_t out_size, const char* dir_path,
+                                int mip, int face, const char* ext) {
+    if (!out || !dir_path || !ext || out_size == 0) return 0;
+    size_t len = strlen(dir_path);
+    const char* slash = (len > 0 && (dir_path[len - 1] == '/' || dir_path[len - 1] == '\\')) ? "" : "/";
+    int written = snprintf(out, out_size, "%s%sprefilter_mip%d_face%d.%s",
+                           dir_path, slash, mip, face, ext);
+    return (written > 0 && (size_t)written < out_size);
+}
+
+static int detect_prefilter_extension(const char* dir_path, char* out_ext, size_t out_ext_size, int* out_hdr) {
+    if (!dir_path || !out_ext || !out_hdr) return 0;
+    char path[512];
+    const char* exts[] = {"hdr", "png", "jpg"};
+    int hdr_flags[] = {1, 0, 0};
+    for (int i = 0; i < 3; i++) {
+        if (!build_prefilter_path(path, sizeof(path), dir_path, 0, 0, exts[i])) {
+            continue;
+        }
+        if (file_exists(path)) {
+            strncpy(out_ext, exts[i], out_ext_size);
+            out_ext[out_ext_size - 1] = '\0';
+            *out_hdr = hdr_flags[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int load_prefiltered_env_from_directory(const char* dir_path, struct CubemapTexture* out) {
+    if (!dir_path || !out) return 0;
+
+    char ext[8];
+    int is_hdr = 0;
+    if (!detect_prefilter_extension(dir_path, ext, sizeof(ext), &is_hdr)) {
+        fprintf(stderr, "No prefiltered cubemap found in %s\n", dir_path);
+        return 0;
+    }
+
+    char path[512];
+    if (!build_prefilter_path(path, sizeof(path), dir_path, 0, 0, ext)) {
+        fprintf(stderr, "Failed to build prefilter path\n");
+        return 0;
+    }
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    if (is_hdr) {
+        float* data = stbi_loadf(path, &width, &height, &channels, 4);
+        if (!data) {
+            fprintf(stderr, "Failed to load HDR prefilter face: %s\n", path);
+            return 0;
+        }
+        stbi_image_free(data);
+    } else {
+        unsigned char* data = stbi_load(path, &width, &height, &channels, 4);
+        if (!data) {
+            fprintf(stderr, "Failed to load prefilter face: %s\n", path);
+            return 0;
+        }
+        stbi_image_free(data);
+    }
+    (void)channels;
+
+    if (width <= 0 || height <= 0 || width != height) {
+        fprintf(stderr, "Prefiltered face must be square: %s\n", path);
+        return 0;
+    }
+
+    uint32_t base_size = (uint32_t)width;
+    uint32_t mip_levels = 0;
+    while (mip_levels < 16) {
+        if (!build_prefilter_path(path, sizeof(path), dir_path, (int)mip_levels, 0, ext)) break;
+        if (!file_exists(path)) break;
+        mip_levels++;
+    }
+    if (mip_levels == 0) {
+        fprintf(stderr, "No mip levels found in %s\n", dir_path);
+        return 0;
+    }
+
+    size_t bytes_per_pixel = is_hdr ? sizeof(float) * 4 : 4;
+    size_t total_size = 0;
+    for (uint32_t mip = 0; mip < mip_levels; mip++) {
+        uint32_t mip_size = base_size >> mip;
+        if (mip_size == 0) mip_size = 1;
+        total_size += (size_t)mip_size * (size_t)mip_size * bytes_per_pixel * 6;
+    }
+
+    unsigned char* pixels = (unsigned char*)malloc(total_size);
+    if (!pixels) {
+        fprintf(stderr, "Failed to allocate prefiltered cubemap data\n");
+        return 0;
+    }
+
+    uint32_t region_count = mip_levels * 6;
+    VkBufferImageCopy* regions = (VkBufferImageCopy*)malloc(region_count * sizeof(VkBufferImageCopy));
+    if (!regions) {
+        fprintf(stderr, "Failed to allocate prefiltered cubemap regions\n");
+        free(pixels);
+        return 0;
+    }
+
+    size_t offset = 0;
+    uint32_t region_index = 0;
+    for (uint32_t mip = 0; mip < mip_levels; mip++) {
+        uint32_t mip_size = base_size >> mip;
+        if (mip_size == 0) mip_size = 1;
+        size_t face_size = (size_t)mip_size * (size_t)mip_size * bytes_per_pixel;
+
+        for (uint32_t face = 0; face < 6; face++) {
+            if (!build_prefilter_path(path, sizeof(path), dir_path, (int)mip, (int)face, ext)) {
+                fprintf(stderr, "Failed to build prefilter path\n");
+                free(pixels);
+                free(regions);
+                return 0;
+            }
+
+            int face_w = 0;
+            int face_h = 0;
+            int face_c = 0;
+            if (is_hdr) {
+                float* data = stbi_loadf(path, &face_w, &face_h, &face_c, 4);
+                if (!data) {
+                    fprintf(stderr, "Failed to load HDR face: %s\n", path);
+                    free(pixels);
+                    free(regions);
+                    return 0;
+                }
+                if (face_w != (int)mip_size || face_h != (int)mip_size) {
+                    fprintf(stderr, "Unexpected HDR face size in %s\n", path);
+                    stbi_image_free(data);
+                    free(pixels);
+                    free(regions);
+                    return 0;
+                }
+                memcpy(pixels + offset, data, face_size);
+                stbi_image_free(data);
+            } else {
+                unsigned char* data = stbi_load(path, &face_w, &face_h, &face_c, 4);
+                if (!data) {
+                    fprintf(stderr, "Failed to load face: %s\n", path);
+                    free(pixels);
+                    free(regions);
+                    return 0;
+                }
+                if (face_w != (int)mip_size || face_h != (int)mip_size) {
+                    fprintf(stderr, "Unexpected face size in %s\n", path);
+                    stbi_image_free(data);
+                    free(pixels);
+                    free(regions);
+                    return 0;
+                }
+                memcpy(pixels + offset, data, face_size);
+                stbi_image_free(data);
+            }
+            (void)face_c;
+
+            VkBufferImageCopy* region = &regions[region_index++];
+            region->bufferOffset = offset;
+            region->bufferRowLength = 0;
+            region->bufferImageHeight = 0;
+            region->imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region->imageSubresource.mipLevel = mip;
+            region->imageSubresource.baseArrayLayer = face;
+            region->imageSubresource.layerCount = 1;
+            region->imageOffset.x = 0;
+            region->imageOffset.y = 0;
+            region->imageOffset.z = 0;
+            region->imageExtent.width = mip_size;
+            region->imageExtent.height = mip_size;
+            region->imageExtent.depth = 1;
+
+            offset += face_size;
+        }
+    }
+
+    VkBuffer staging_buffer;
+    VkDeviceMemory staging_memory;
+    CreateBuffer((VkDeviceSize)total_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &staging_buffer, &staging_memory);
+
+    void* data = NULL;
+    if (vkMapMemory(vk_ctx->device, staging_memory, 0, (VkDeviceSize)total_size, 0, &data) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to map prefiltered cubemap staging buffer\n");
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return 0;
+    }
+    memcpy(data, pixels, total_size);
+    vkUnmapMemory(vk_ctx->device, staging_memory);
+
+    VkFormat format = is_hdr ? VK_FORMAT_R32G32B32A32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+
+    VkImageCreateInfo image_info = {};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent.width = base_size;
+    image_info.extent.height = base_size;
+    image_info.extent.depth = 1;
+    image_info.mipLevels = mip_levels;
+    image_info.arrayLayers = 6;
+    image_info.format = format;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    if (vkCreateImage(vk_ctx->device, &image_info, NULL, &out->image) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap image\n");
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return 0;
+    }
+
+    VkMemoryRequirements mem_requirements;
+    vkGetImageMemoryRequirements(vk_ctx->device, out->image, &mem_requirements);
+
+    VkMemoryAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    if (vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &out->memory) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate prefiltered cubemap memory\n");
+        vkDestroyImage(vk_ctx->device, out->image, NULL);
+        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+        free(pixels);
+        free(regions);
+        return 0;
+    }
+
+    vkBindImageMemory(vk_ctx->device, out->image, out->memory, 0);
+
+    transition_image_layout_full(out->image, VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mip_levels, 6);
+    copy_buffer_to_image_regions(staging_buffer, out->image, regions, region_count);
+    transition_image_layout_full(out->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, mip_levels, 6);
+
+    vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
+    vkFreeMemory(vk_ctx->device, staging_memory, NULL);
+    free(pixels);
+    free(regions);
+
+    VkImageViewCreateInfo view_info = {};
+    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view_info.image = out->image;
+    view_info.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    view_info.format = format;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view_info.subresourceRange.baseMipLevel = 0;
+    view_info.subresourceRange.levelCount = mip_levels;
+    view_info.subresourceRange.baseArrayLayer = 0;
+    view_info.subresourceRange.layerCount = 6;
+
+    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &out->view) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap image view\n");
+        destroy_cubemap(out);
+        return 0;
+    }
+
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.maxAnisotropy = 1.0f;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.minLod = 0.0f;
+    sampler_info.maxLod = (float)(mip_levels - 1);
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &out->sampler) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create prefiltered cubemap sampler\n");
+        destroy_cubemap(out);
+        return 0;
+    }
+
+    out->size = base_size;
+    out->mip_levels = mip_levels;
+
+    LOG_SYSTEM("Loaded prefiltered cubemap from %s (%ux%u, %u mips)\n",
+               dir_path, base_size, base_size, mip_levels);
+
+    return 1;
 }
 
 static void create_default_descriptor_set() {
@@ -1177,13 +2440,19 @@ static void create_default_descriptor_set() {
         }
     }
 
-    // Bind all three texture slots to the default white texture
+    // Bind base/mr to default white, normal to default flat normal
     VkDescriptorImageInfo image_infos[3];
-    for (int i = 0; i < 3; i++) {
-        image_infos[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        image_infos[i].imageView = vk_ctx->default_white_texture.view;
-        image_infos[i].sampler = vk_ctx->default_white_texture.sampler;
-    }
+    image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[0].imageView = vk_ctx->default_white_texture.view;
+    image_infos[0].sampler = vk_ctx->default_white_texture.sampler;
+
+    image_infos[1].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[1].imageView = vk_ctx->default_white_texture.view;
+    image_infos[1].sampler = vk_ctx->default_white_texture.sampler;
+
+    image_infos[2].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[2].imageView = vk_ctx->default_normal_texture.view;
+    image_infos[2].sampler = vk_ctx->default_normal_texture.sampler;
 
     VkDescriptorBufferInfo buffer_info = {};
     buffer_info.buffer = vk_ctx->default_material_uniform_buffer;
@@ -1240,14 +2509,14 @@ static void create_instance_buffer() {
 }
 
 static void create_graphics_pipeline() {
-    FileData vert_shader_code = read_file("../shaders/vert.spv");
+    FileData vert_shader_code = read_file_quiet("shaders/vert.spv");
     if (!vert_shader_code.data) {
-        vert_shader_code = read_file("shaders/vert.spv");
+        vert_shader_code = read_file("../shaders/vert.spv");
     }
     
-    FileData frag_shader_code = read_file("../shaders/frag.spv");
+    FileData frag_shader_code = read_file_quiet("shaders/frag.spv");
     if (!frag_shader_code.data) {
-        frag_shader_code = read_file("shaders/frag.spv");
+        frag_shader_code = read_file("../shaders/frag.spv");
     }
     
     if (!vert_shader_code.data || !frag_shader_code.data) {
@@ -1291,10 +2560,10 @@ static void create_graphics_pipeline() {
     bindings[1].stride = sizeof(struct InstanceData);
     bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
-    // Vertex attributes (position, normal, uv, color + instance model matrix + instance color)
-    // Binding 0 (per-vertex): locations 0-3
-    // Binding 1 (per-instance): locations 4-8 (mat4 as 4 vec4s + color vec4)
-    VkVertexInputAttributeDescription attributes[9];
+    // Vertex attributes (position, normal, uv, tangent, color + instance model matrix + instance color)
+    // Binding 0 (per-vertex): locations 0-4
+    // Binding 1 (per-instance): locations 5-9 (mat4 as 4 vec4s + color vec4)
+    VkVertexInputAttributeDescription attributes[10];
     // Position (location 0)
     attributes[0].binding = 0;
     attributes[0].location = 0;
@@ -1310,42 +2579,47 @@ static void create_graphics_pipeline() {
     attributes[2].location = 2;
     attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
     attributes[2].offset = offsetof(struct Vertex, uv);
-    // Vertex Color (location 3)
+    // Tangent (location 3)
     attributes[3].binding = 0;
     attributes[3].location = 3;
-    attributes[3].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[3].offset = offsetof(struct Vertex, color);
-    // Instance Model Matrix - column 0 (location 4)
-    attributes[4].binding = 1;
+    attributes[3].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[3].offset = offsetof(struct Vertex, tangent);
+    // Vertex Color (location 4)
+    attributes[4].binding = 0;
     attributes[4].location = 4;
-    attributes[4].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[4].offset = offsetof(struct InstanceData, model) + 0 * sizeof(float) * 4;
-    // Instance Model Matrix - column 1 (location 5)
+    attributes[4].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[4].offset = offsetof(struct Vertex, color);
+    // Instance Model Matrix - column 0 (location 5)
     attributes[5].binding = 1;
     attributes[5].location = 5;
     attributes[5].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[5].offset = offsetof(struct InstanceData, model) + 1 * sizeof(float) * 4;
-    // Instance Model Matrix - column 2 (location 6)
+    attributes[5].offset = offsetof(struct InstanceData, model) + 0 * sizeof(float) * 4;
+    // Instance Model Matrix - column 1 (location 6)
     attributes[6].binding = 1;
     attributes[6].location = 6;
     attributes[6].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[6].offset = offsetof(struct InstanceData, model) + 2 * sizeof(float) * 4;
-    // Instance Model Matrix - column 3 (location 7)
+    attributes[6].offset = offsetof(struct InstanceData, model) + 1 * sizeof(float) * 4;
+    // Instance Model Matrix - column 2 (location 7)
     attributes[7].binding = 1;
     attributes[7].location = 7;
     attributes[7].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[7].offset = offsetof(struct InstanceData, model) + 3 * sizeof(float) * 4;
-    // Instance Color (location 8)
+    attributes[7].offset = offsetof(struct InstanceData, model) + 2 * sizeof(float) * 4;
+    // Instance Model Matrix - column 3 (location 8)
     attributes[8].binding = 1;
     attributes[8].location = 8;
     attributes[8].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    attributes[8].offset = offsetof(struct InstanceData, color);
+    attributes[8].offset = offsetof(struct InstanceData, model) + 3 * sizeof(float) * 4;
+    // Instance Color (location 9)
+    attributes[9].binding = 1;
+    attributes[9].location = 9;
+    attributes[9].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[9].offset = offsetof(struct InstanceData, color);
 
     VkPipelineVertexInputStateCreateInfo vertex_input_info = {};
     vertex_input_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertex_input_info.vertexBindingDescriptionCount = 2;
     vertex_input_info.pVertexBindingDescriptions = bindings;
-    vertex_input_info.vertexAttributeDescriptionCount = 9;
+    vertex_input_info.vertexAttributeDescriptionCount = 10;
     vertex_input_info.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo input_assembly = {};
@@ -1414,11 +2688,12 @@ static void create_graphics_pipeline() {
 
     VkPipelineLayoutCreateInfo pipeline_layout_info = {};
     pipeline_layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    VkDescriptorSetLayout set_layouts[2] = {
+    VkDescriptorSetLayout set_layouts[3] = {
         vk_ctx->material_descriptor_set_layout,  // set 0
-        vk_ctx->lighting_descriptor_set_layout   // set 1
+        vk_ctx->lighting_descriptor_set_layout,  // set 1
+        vk_ctx->ibl_descriptor_set_layout        // set 2
     };
-    pipeline_layout_info.setLayoutCount = 2;
+    pipeline_layout_info.setLayoutCount = 3;
     pipeline_layout_info.pSetLayouts = set_layouts;
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges = &push_range;
@@ -1590,10 +2865,14 @@ int InitVulkan(GLFWwindow* window, int width, int height) {
     create_command_pool();
     create_descriptor_set_layout();
     create_lighting_descriptor_set_layout();
+    create_ibl_descriptor_set_layout();
     create_descriptor_pool();
     create_default_textures();
     create_default_descriptor_set();
     create_lighting_descriptors();
+    create_default_ibl_resources();
+    create_ibl_descriptor_pool();
+    create_ibl_descriptor_set();
     create_instance_buffer();
     create_graphics_pipeline();
     create_depth_resources();
@@ -1681,6 +2960,24 @@ void CleanupVulkan() {
     if (vk_ctx->default_white_texture.memory != VK_NULL_HANDLE) {
         vkFreeMemory(vk_ctx->device, vk_ctx->default_white_texture.memory, NULL);
     }
+
+    // Cleanup default normal texture
+    if (vk_ctx->default_normal_texture.sampler != VK_NULL_HANDLE) {
+        vkDestroySampler(vk_ctx->device, vk_ctx->default_normal_texture.sampler, NULL);
+    }
+    if (vk_ctx->default_normal_texture.view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, vk_ctx->default_normal_texture.view, NULL);
+    }
+    if (vk_ctx->default_normal_texture.image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, vk_ctx->default_normal_texture.image, NULL);
+    }
+    if (vk_ctx->default_normal_texture.memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, vk_ctx->default_normal_texture.memory, NULL);
+    }
+
+    destroy_cubemap(&vk_ctx->env_prefiltered_cubemap);
+    destroy_cubemap(&vk_ctx->env_irradiance_cubemap);
+    destroy_texture_resource(&vk_ctx->brdf_lut_texture);
     
     // Cleanup instance buffer
     if (vk_ctx->instance_staging_memory != VK_NULL_HANDLE) {
@@ -1723,6 +3020,14 @@ void CleanupVulkan() {
     if (vk_ctx->lighting_descriptor_set_layout != VK_NULL_HANDLE) {
         vkDestroyDescriptorSetLayout(vk_ctx->device, vk_ctx->lighting_descriptor_set_layout, NULL);
         vk_ctx->lighting_descriptor_set_layout = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->ibl_descriptor_pool != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(vk_ctx->device, vk_ctx->ibl_descriptor_pool, NULL);
+        vk_ctx->ibl_descriptor_pool = VK_NULL_HANDLE;
+    }
+    if (vk_ctx->ibl_descriptor_set_layout != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(vk_ctx->device, vk_ctx->ibl_descriptor_set_layout, NULL);
+        vk_ctx->ibl_descriptor_set_layout = VK_NULL_HANDLE;
     }
 
     // Cleanup descriptor pool and layout
@@ -2037,6 +3342,11 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
             if (lighting_set != VK_NULL_HANDLE) {
                 vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                         vk_ctx->pipeline_layout, 1, 1, &lighting_set, 0, NULL);
+            }
+            VkDescriptorSet ibl_set = vk_ctx->ibl_descriptor_set;
+            if (ibl_set != VK_NULL_HANDLE) {
+                vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        vk_ctx->pipeline_layout, 2, 1, &ibl_set, 0, NULL);
             }
 
             // Draw instance batches (instances are sorted by mesh_index in EndInstanceBatch)
@@ -2661,6 +3971,55 @@ struct VulkanContext* GetVulkanContext(void) {
 }
 
 // ============================================================================
+// Environment IBL Management
+// ============================================================================
+
+int SetEnvironmentPrefilteredFromDirectory(const char* dir_path) {
+    if (!vk_ctx) return 0;
+    if (!dir_path || !dir_path[0]) {
+        fprintf(stderr, "Invalid environment directory\n");
+        return 0;
+    }
+
+    struct CubemapTexture new_prefiltered;
+    struct CubemapTexture new_irradiance;
+    struct Texture new_brdf_lut;
+    memset(&new_prefiltered, 0, sizeof(new_prefiltered));
+    memset(&new_irradiance, 0, sizeof(new_irradiance));
+    memset(&new_brdf_lut, 0, sizeof(new_brdf_lut));
+
+    if (!load_ibl_from_ktx2(dir_path, &new_prefiltered, &new_irradiance, &new_brdf_lut)) {
+        if (!load_prefiltered_env_from_directory(dir_path, &new_prefiltered)) {
+            return 0;
+        }
+        create_prefiltered_env_cubemap(&new_irradiance, DEFAULT_IRRADIANCE_CUBEMAP_SIZE);
+        {
+            unsigned char brdf_pixel[4] = {255, 255, 255, 255};
+            create_solid_texture(&new_brdf_lut, brdf_pixel,
+                                 VK_FORMAT_R8G8B8A8_UNORM, "default BRDF LUT texture");
+        }
+    }
+
+    destroy_cubemap(&vk_ctx->env_prefiltered_cubemap);
+    destroy_cubemap(&vk_ctx->env_irradiance_cubemap);
+    destroy_texture_resource(&vk_ctx->brdf_lut_texture);
+    vk_ctx->env_prefiltered_cubemap = new_prefiltered;
+    vk_ctx->env_irradiance_cubemap = new_irradiance;
+    vk_ctx->brdf_lut_texture = new_brdf_lut;
+    update_ibl_descriptor_set();
+    return 1;
+}
+
+void ResetEnvironmentPrefiltered(void) {
+    if (!vk_ctx) return;
+    destroy_cubemap(&vk_ctx->env_prefiltered_cubemap);
+    destroy_cubemap(&vk_ctx->env_irradiance_cubemap);
+    destroy_texture_resource(&vk_ctx->brdf_lut_texture);
+    create_default_ibl_resources();
+    update_ibl_descriptor_set();
+}
+
+// ============================================================================
 // Mesh Management
 // ============================================================================
 
@@ -2862,7 +4221,8 @@ static void copy_buffer_to_image(VkBuffer buffer, VkImage image, uint32_t width,
     vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
 }
 
-int32_t CreateTexture(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t channels) {
+int32_t CreateTextureWithFormat(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t channels,
+                                VkFormat format) {
     if (!vk_ctx || vk_ctx->texture_count >= MAX_TEXTURES || !pixels) {
         fprintf(stderr, "Cannot create texture: invalid parameters\n");
         return -1;
@@ -2870,128 +4230,20 @@ int32_t CreateTexture(const unsigned char* pixels, uint32_t width, uint32_t heig
 
     int32_t texture_index = (int32_t)vk_ctx->texture_count;
     struct Texture* texture = &vk_ctx->textures[texture_index];
-    
-    VkDeviceSize image_size = width * height * 4;  // Always use RGBA
-    
-    // Create staging buffer
-    VkBuffer staging_buffer;
-    VkDeviceMemory staging_memory;
-    CreateBuffer(image_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                 &staging_buffer, &staging_memory);
-    
-    // Copy pixel data (convert to RGBA if necessary)
-    void* data;
-    vkMapMemory(vk_ctx->device, staging_memory, 0, image_size, 0, &data);
-    if (channels == 4) {
-        memcpy(data, pixels, image_size);
-    } else {
-        // Convert RGB to RGBA
-        unsigned char* dst = (unsigned char*)data;
-        for (uint32_t i = 0; i < width * height; i++) {
-            dst[i * 4 + 0] = pixels[i * channels + 0];
-            dst[i * 4 + 1] = (channels > 1) ? pixels[i * channels + 1] : pixels[i * channels];
-            dst[i * 4 + 2] = (channels > 2) ? pixels[i * channels + 2] : pixels[i * channels];
-            dst[i * 4 + 3] = 255;
-        }
-    }
-    vkUnmapMemory(vk_ctx->device, staging_memory);
-    
-    // Create image
-    VkImageCreateInfo image_info = {};
-    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    image_info.imageType = VK_IMAGE_TYPE_2D;
-    image_info.extent.width = width;
-    image_info.extent.height = height;
-    image_info.extent.depth = 1;
-    image_info.mipLevels = 1;
-    image_info.arrayLayers = 1;
-    image_info.format = VK_FORMAT_R8G8B8A8_SRGB;
-    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
-    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    
-    if (vkCreateImage(vk_ctx->device, &image_info, NULL, &texture->image) != VK_SUCCESS) {
+    if (!create_texture_resource_from_pixels(texture, pixels, width, height, channels, format,
+                                              VK_SAMPLER_ADDRESS_MODE_REPEAT)) {
         fprintf(stderr, "Failed to create texture image\n");
-        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
-        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
         return -1;
     }
-    
-    // Allocate and bind memory
-    VkMemoryRequirements mem_requirements;
-    vkGetImageMemoryRequirements(vk_ctx->device, texture->image, &mem_requirements);
-    
-    VkMemoryAllocateInfo alloc_info = {};
-    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    alloc_info.allocationSize = mem_requirements.size;
-    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    
-    if (vkAllocateMemory(vk_ctx->device, &alloc_info, NULL, &texture->memory) != VK_SUCCESS) {
-        fprintf(stderr, "Failed to allocate texture memory\n");
-        vkDestroyImage(vk_ctx->device, texture->image, NULL);
-        vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
-        vkFreeMemory(vk_ctx->device, staging_memory, NULL);
-        return -1;
-    }
-    
-    vkBindImageMemory(vk_ctx->device, texture->image, texture->memory, 0);
-    
-    // Transition and copy
-    transition_image_layout(texture->image, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    copy_buffer_to_image(staging_buffer, texture->image, width, height);
-    transition_image_layout(texture->image, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    
-    vkDestroyBuffer(vk_ctx->device, staging_buffer, NULL);
-    vkFreeMemory(vk_ctx->device, staging_memory, NULL);
-    
-    // Create image view
-    VkImageViewCreateInfo view_info = {};
-    view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    view_info.image = texture->image;
-    view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    view_info.format = VK_FORMAT_R8G8B8A8_SRGB;
-    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    view_info.subresourceRange.baseMipLevel = 0;
-    view_info.subresourceRange.levelCount = 1;
-    view_info.subresourceRange.baseArrayLayer = 0;
-    view_info.subresourceRange.layerCount = 1;
-    
-    if (vkCreateImageView(vk_ctx->device, &view_info, NULL, &texture->view) != VK_SUCCESS) {
-        fprintf(stderr, "Failed to create texture image view\n");
-        return -1;
-    }
-    
-    // Create sampler
-    VkSamplerCreateInfo sampler_info = {};
-    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler_info.magFilter = VK_FILTER_LINEAR;
-    sampler_info.minFilter = VK_FILTER_LINEAR;
-    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler_info.anisotropyEnable = VK_FALSE;
-    sampler_info.maxAnisotropy = 1.0f;
-    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
-    sampler_info.unnormalizedCoordinates = VK_FALSE;
-    sampler_info.compareEnable = VK_FALSE;
-    sampler_info.compareOp = VK_COMPARE_OP_ALWAYS;
-    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    
-    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &texture->sampler) != VK_SUCCESS) {
-        fprintf(stderr, "Failed to create texture sampler\n");
-        return -1;
-    }
-    
-    texture->width = width;
-    texture->height = height;
-    
+
     vk_ctx->texture_count++;
     LOG_SYSTEM("Created texture %d (%ux%u)\n", texture_index, width, height);
     
     return texture_index;
+}
+
+int32_t CreateTexture(const unsigned char* pixels, uint32_t width, uint32_t height, uint32_t channels) {
+    return CreateTextureWithFormat(pixels, width, height, channels, VK_FORMAT_R8G8B8A8_SRGB);
 }
 
 int32_t CreateTextureFromFile(const char* filepath) {
@@ -3082,14 +4334,14 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
         return -1;
     }
     
-    // Get textures (use default white texture as fallback)
+    // Get textures (use default white/normal textures as fallback)
     struct Texture* base_tex = (base_color_tex >= 0) ? GetTexture(base_color_tex) : &vk_ctx->default_white_texture;
     struct Texture* mr_tex = (metallic_roughness_tex >= 0) ? GetTexture(metallic_roughness_tex) : &vk_ctx->default_white_texture;
-    struct Texture* normal_texture = (normal_tex >= 0) ? GetTexture(normal_tex) : &vk_ctx->default_white_texture;
+    struct Texture* normal_texture = (normal_tex >= 0) ? GetTexture(normal_tex) : &vk_ctx->default_normal_texture;
     
     if (!base_tex) base_tex = &vk_ctx->default_white_texture;
     if (!mr_tex) mr_tex = &vk_ctx->default_white_texture;
-    if (!normal_texture) normal_texture = &vk_ctx->default_white_texture;
+    if (!normal_texture) normal_texture = &vk_ctx->default_normal_texture;
     
     // Create material UBO (2 vec4s: baseColorFactor + params)
     VkDeviceSize ubo_size = 32;
