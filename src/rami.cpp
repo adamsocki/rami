@@ -5,6 +5,7 @@
 #include "cartridges/duck_cartridge.h"
 #include "cartridges/template_cartridge.h"
 #include "cartridges/cube_garden_cartridge.h"
+#include "cartridges/endless_runner_cartridge.h"
 #include "cartridges/level_editor_cartridge.h"
 
 struct Rami* rami = NULL;
@@ -119,6 +120,7 @@ void InitRami(int width, int height, const char* title)
     RegisterDuckCartridge(&rami->cartridgeManager);
     RegisterTemplateCartridge(&rami->cartridgeManager);
     RegisterCubeGardenCartridge(&rami->cartridgeManager);
+    RegisterEndlessRunnerCartridge(&rami->cartridgeManager);
 
     // Activate first cartridge
     if (rami->cartridgeManager.cartridge_count > 0) {

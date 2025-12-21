@@ -14,3 +14,4 @@ void RegisterEndlessRunnerCartridge(struct CartridgeManager* manager);
 }
 #endif
 
+#endif // ENDLESS_RUNNER_CARTRIDGE_H

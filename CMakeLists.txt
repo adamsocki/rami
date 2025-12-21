@@ -79,6 +79,13 @@ set(CARTRIDGE_SOURCES
     src/cartridges/level_editor_cartridge.cpp
 )
 
+# Endless Runner sources
+set(ENDLESS_RUNNER_SOURCES
+    src/cartridges/endless_runner_cartridge.cpp
+    src/endless_runner/player_system.cpp
+    src/endless_runner/track_system.cpp
+)
+
 # Source files
 set(SOURCES
     src/main.cpp
@@ -98,6 +105,7 @@ set(SOURCES
     ${EDITOR_SOURCES}
     ${LEVEL_SOURCES}
     ${CARTRIDGE_SOURCES}
+    ${ENDLESS_RUNNER_SOURCES}
     ${PLATFORM_SOURCES}
     ${CJSON_SOURCES}
     ${IMGUI_SOURCES}
