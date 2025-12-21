@@ -12,7 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <ctype.h>
 
 // Helper to get directory from filepath
 static void get_directory(const char* filepath, char* dir, size_t dir_size) {
@@ -28,24 +27,6 @@ static void get_directory(const char* filepath, char* dir, size_t dir_size) {
     } else {
         dir[0] = '\0';
     }
-}
-
-static int contains_substring_ci(const char* haystack, const char* needle) {
-    if (!haystack || !needle || needle[0] == '\0') return 0;
-
-    size_t needle_len = strlen(needle);
-    for (const char* p = haystack; *p; p++) {
-        size_t i = 0;
-        while (i < needle_len) {
-            char a = p[i];
-            char b = needle[i];
-            if (!a) break;
-            if (tolower((unsigned char)a) != tolower((unsigned char)b)) break;
-            i++;
-        }
-        if (i == needle_len) return 1;
-    }
-    return 0;
 }
 
 static float vec3_dot(const float* a, const float* b) {
@@ -277,9 +258,14 @@ static int32_t load_gltf_material(const cgltf_material* material, const int32_t*
     int32_t base_color_tex = -1;
     int32_t metallic_roughness_tex = -1;
     int32_t normal_tex = -1;
+    int32_t occlusion_tex = -1;
+    int32_t emissive_tex = -1;
     float base_color_factor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float emissive_factor[3] = {0.0f, 0.0f, 0.0f};
     float metallic = 1.0f;
     float roughness = 1.0f;
+    float occlusion_strength = 1.0f;
+    float emissive_strength = 1.0f;
     
     if (material->has_pbr_metallic_roughness) {
         const cgltf_pbr_metallic_roughness* pbr = &material->pbr_metallic_roughness;
@@ -315,12 +301,25 @@ static int32_t load_gltf_material(const cgltf_material* material, const int32_t*
     if (material->normal_texture.texture && material->normal_texture.texture->image) {
         normal_tex = texture_map ? texture_map[2] : -1;  // Simplified
     }
+
+    if (material->has_emissive_strength) {
+        emissive_strength = material->emissive_strength.emissive_strength;
+    }
+    emissive_factor[0] = material->emissive_factor[0] * emissive_strength;
+    emissive_factor[1] = material->emissive_factor[1] * emissive_strength;
+    emissive_factor[2] = material->emissive_factor[2] * emissive_strength;
+
+    if (material->occlusion_texture.texture) {
+        occlusion_strength = material->occlusion_texture.scale;
+    }
     
     int alpha_mode = get_alpha_mode(material);
     float alpha_cutoff = (material && material->alpha_cutoff > 0.0f) ? material->alpha_cutoff : 0.5f;
 
     return CreatePBRMaterial(base_color_tex, metallic_roughness_tex, normal_tex,
-                             base_color_factor, metallic, roughness, alpha_mode, alpha_cutoff);
+                             occlusion_tex, emissive_tex,
+                             base_color_factor, emissive_factor,
+                             metallic, roughness, occlusion_strength, alpha_mode, alpha_cutoff);
 }
 
 static void get_primary_uv_info_from_material(const cgltf_material* material, int* out_uv_set,
@@ -353,6 +352,18 @@ static void get_primary_uv_info_from_material(const cgltf_material* material, in
     if (!view) {
         if (material->normal_texture.texture) {
             view = &material->normal_texture;
+        }
+    }
+
+    if (!view) {
+        if (material->occlusion_texture.texture) {
+            view = &material->occlusion_texture;
+        }
+    }
+
+    if (!view) {
+        if (material->emissive_texture.texture) {
+            view = &material->emissive_texture;
         }
     }
 
@@ -493,6 +504,26 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     }
                 }
             }
+
+            if (mat->occlusion_texture.texture) {
+                cgltf_image* img = mat->occlusion_texture.texture->image;
+                if (img) {
+                    cgltf_size img_idx = (cgltf_size)(img - data->images);
+                    if (img_idx < data->images_count) {
+                        image_need_linear[img_idx] = 1;
+                    }
+                }
+            }
+
+            if (mat->emissive_texture.texture) {
+                cgltf_image* img = mat->emissive_texture.texture->image;
+                if (img) {
+                    cgltf_size img_idx = (cgltf_size)(img - data->images);
+                    if (img_idx < data->images_count) {
+                        image_need_srgb[img_idx] = 1;
+                    }
+                }
+            }
         }
 
         for (cgltf_size i = 0; i < data->images_count; i++) {
@@ -546,6 +577,8 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
             int32_t base_color_tex = -1;
             int32_t metallic_roughness_tex = -1;
             int32_t normal_tex = -1;
+            int32_t occlusion_tex = -1;
+            int32_t emissive_tex = -1;
             
             if (mat->has_pbr_metallic_roughness) {
                 if (mat->pbr_metallic_roughness.base_color_texture.texture) {
@@ -577,10 +610,33 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                     }
                 }
             }
+
+            if (mat->occlusion_texture.texture) {
+                cgltf_image* img = mat->occlusion_texture.texture->image;
+                if (img) {
+                    cgltf_size img_idx = (cgltf_size)(img - data->images);
+                    if (img_idx < result->texture_count && result->texture_indices_linear) {
+                        occlusion_tex = result->texture_indices_linear[img_idx];
+                    }
+                }
+            }
+
+            if (mat->emissive_texture.texture) {
+                cgltf_image* img = mat->emissive_texture.texture->image;
+                if (img) {
+                    cgltf_size img_idx = (cgltf_size)(img - data->images);
+                    if (img_idx < result->texture_count) {
+                        emissive_tex = result->texture_indices[img_idx];
+                    }
+                }
+            }
             
             float base_color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            float emissive_factor[3] = {0.0f, 0.0f, 0.0f};
             float metallic_factor = 1.0f;
             float roughness_factor = 1.0f;
+            float emissive_strength = 1.0f;
+            float occlusion_strength = 1.0f;
             
             if (mat->has_pbr_metallic_roughness) {
                 base_color[0] = mat->pbr_metallic_roughness.base_color_factor[0];
@@ -591,25 +647,25 @@ int LoadGLTF(const char* filepath, struct GLTFModel* result) {
                 roughness_factor = mat->pbr_metallic_roughness.roughness_factor;
             }
 
+            if (mat->has_emissive_strength) {
+                emissive_strength = mat->emissive_strength.emissive_strength;
+            }
+            emissive_factor[0] = mat->emissive_factor[0] * emissive_strength;
+            emissive_factor[1] = mat->emissive_factor[1] * emissive_strength;
+            emissive_factor[2] = mat->emissive_factor[2] * emissive_strength;
+
+            if (mat->occlusion_texture.texture) {
+                occlusion_strength = mat->occlusion_texture.scale;
+            }
+
             int alpha_mode = get_alpha_mode(mat);
             float alpha_cutoff = (mat->alpha_cutoff > 0.0f) ? mat->alpha_cutoff : 0.5f;
-
-            if (contains_substring_ci(mat->name, "glass") || contains_substring_ci(mat->name, "window")) {
-                alpha_mode = 2;  // blend
-                base_color[0] = 0.55f;
-                base_color[1] = 0.75f;
-                base_color[2] = 0.95f;
-                base_color[3] = 0.25f;
-                metallic_factor = 0.0f;
-                roughness_factor = 0.10f;
-                base_color_tex = -1;
-                metallic_roughness_tex = -1;
-                normal_tex = -1;
-            }
             
             result->material_indices[i] = CreatePBRMaterial(
                 base_color_tex, metallic_roughness_tex, normal_tex,
-                base_color, metallic_factor, roughness_factor, alpha_mode, alpha_cutoff);
+                occlusion_tex, emissive_tex,
+                base_color, emissive_factor,
+                metallic_factor, roughness_factor, occlusion_strength, alpha_mode, alpha_cutoff);
             
             LOG_SYSTEM("  Created material %zu\n", i);
         }

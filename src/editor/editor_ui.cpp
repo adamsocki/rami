@@ -1223,6 +1223,7 @@ void RenderDebugPanel(void) {
             ImGui::DragFloat("IBL Intensity", &g_light_system.ibl_intensity, 0.05f, 0.0f, 5.0f);
             ImGui::DragFloat("IBL Diffuse Scale", &g_light_system.ibl_diffuse_scale, 0.05f, 0.0f, 2.0f);
             ImGui::DragFloat("IBL Specular Scale", &g_light_system.ibl_specular_scale, 0.05f, 0.0f, 2.0f);
+            ImGui::DragFloat("Emissive Multiplier", &g_light_system.emissive_multiplier, 0.05f, 0.0f, 10.0f);
         }
 
         // Debug visualization section

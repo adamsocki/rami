@@ -71,11 +71,15 @@ struct PBRMaterial {
     int32_t base_color_texture_index;         // index into textures array, -1 if none
     int32_t metallic_roughness_texture_index; // index into textures array, -1 if none
     int32_t normal_texture_index;             // index into textures array, -1 if none
+    int32_t occlusion_texture_index;          // index into textures array, -1 if none
+    int32_t emissive_texture_index;           // index into textures array, -1 if none
     float base_color_factor[4];
+    float emissive_factor[3];
     float metallic_factor;
     float roughness_factor;
     int alpha_mode;                           // 0=opaque, 1=mask, 2=blend
     float alpha_cutoff;
+    float occlusion_strength;
     VkBuffer uniform_buffer;
     VkDeviceMemory uniform_memory;
     VkDescriptorSet descriptor_set;           // per-material descriptor set
@@ -199,7 +203,9 @@ struct Texture* GetTexture(int32_t texture_index);
 
 // Material management
 int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex, int32_t normal_tex,
-                          const float* base_color_factor, float metallic, float roughness,
+                          int32_t occlusion_tex, int32_t emissive_tex,
+                          const float* base_color_factor, const float* emissive_factor,
+                          float metallic, float roughness, float occlusion_strength,
                           int alpha_mode, float alpha_cutoff);
 void DestroyMaterial(int32_t material_index);
 struct PBRMaterial* GetMaterial(int32_t material_index);

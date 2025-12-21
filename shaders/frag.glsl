@@ -15,9 +15,12 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D baseColorTex;
 layout(set = 0, binding = 1) uniform sampler2D metallicRoughnessTex;
 layout(set = 0, binding = 2) uniform sampler2D normalTex;
+layout(set = 0, binding = 4) uniform sampler2D occlusionTex;
+layout(set = 0, binding = 5) uniform sampler2D emissiveTex;
 layout(set = 0, binding = 3) uniform MaterialParams {
     vec4 baseColorFactor;
     vec4 mrac; // metallicFactor, roughnessFactor, alphaCutoff, alphaMode
+    vec4 emissive_occlusion; // emissiveRGB, occlusionStrength
 } material;
 
 layout(push_constant) uniform PushConstants {
@@ -36,7 +39,7 @@ struct Light {
 
 layout(set = 1, binding = 0) uniform LightingData {
     vec4 ambient;
-    vec4 ibl_params; // x=ibl_intensity
+    vec4 ibl_params; // x=ibl_intensity, y=ibl_diffuse_scale, z=ibl_specular_scale, w=emissive_multiplier
     ivec4 light_info;  // x = light_count
     Light lights[MAX_LIGHTS];
 } lighting;
@@ -206,7 +209,15 @@ void main() {
     vec3 irradiance = texture(irradianceMap, N).rgb;
     vec3 diffuse_ibl = irradiance * albedo * kD * ibl_diffuse;
 
-    vec3 color = ambient + Lo + diffuse_ibl + specular_ibl;
+    float occlusion = texture(occlusionTex, fragUV).r;
+    float occlusion_strength = material.emissive_occlusion.a;
+    float ao = mix(1.0, occlusion, occlusion_strength);
+
+    vec3 emissive = texture(emissiveTex, fragUV).rgb * material.emissive_occlusion.rgb;
+    emissive *= lighting.ibl_params.w;
+
+    vec3 indirect = (ambient + diffuse_ibl + specular_ibl) * ao;
+    vec3 color = indirect + Lo + emissive;
     
     // HDR tonemapping (Reinhard)
     color = color / (color + vec3(1.0));

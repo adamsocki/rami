@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Shader Compilation
 
-Shaders must be compiled to SPIR-V before running:
+The build script (`./build_mac.sh`) auto-compiles shaders when source files change. For manual compilation:
 ```bash
 cd shaders/
 glslc -fshader-stage=vertex vert.glsl -o vert.spv
@@ -78,6 +78,7 @@ The level editor (`level_editor_cartridge`) is the primary development tool:
 
 **Systems** (`src/systems/`):
 - `camera_system.cpp` - Editor camera vs level camera, F1 to toggle
+- `light_system.cpp` - Dynamic point/directional/spot lights, IBL integration
 - `physics_system.cpp` - Collision detection
 - `script_system.cpp` - Runtime scripting
 - `event_system.cpp` - Event dispatch
@@ -114,6 +115,30 @@ QueueEvent(&game_manager, &event);
 ```
 
 Event types: Collision, Trigger, Damage, Interact, StateEnter/Exit, LevelStart/End, Custom
+
+### Rendering Pipeline
+
+The Vulkan renderer (`src/vulkan.cpp`) uses:
+
+- **Instanced rendering** - Batch up to 10,000 instances per draw call
+- **PBR materials** - Base color, metallic/roughness, normal, occlusion, emissive textures
+- **IBL (Image-Based Lighting)** - Prefiltered environment cubemaps loaded from KTX2 files
+
+Key functions:
+```c
+// Instanced rendering batch
+BeginInstanceBatch();
+AddInstance(model_matrix, color, material_id);
+EndInstanceBatch();
+
+// Material creation
+int32_t mat_id = CreatePBRMaterial(base_tex, mr_tex, normal_tex, ...);
+
+// Environment lighting
+SetEnvironmentPrefilteredFromDirectory("assets/env/my_env");
+```
+
+IBL assets are generated using Filament's `cmgen` tool (see `tools/build_ibl.sh`).
 
 ## Code Style Requirements
 

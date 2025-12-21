@@ -885,8 +885,8 @@ static VkShaderModule create_shader_module(const FileData* code) {
 }
 
 static void create_descriptor_set_layout() {
-    // PBR material descriptor set layout with 3 combined image samplers + 1 UBO
-    VkDescriptorSetLayoutBinding bindings[4];
+    // PBR material descriptor set layout with 5 combined image samplers + 1 UBO
+    VkDescriptorSetLayoutBinding bindings[6];
     
     // Binding 0: Base color texture
     bindings[0].binding = 0;
@@ -915,10 +915,24 @@ static void create_descriptor_set_layout() {
     bindings[3].descriptorCount = 1;
     bindings[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     bindings[3].pImmutableSamplers = NULL;
+
+    // Binding 4: Occlusion texture
+    bindings[4].binding = 4;
+    bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[4].descriptorCount = 1;
+    bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[4].pImmutableSamplers = NULL;
+
+    // Binding 5: Emissive texture
+    bindings[5].binding = 5;
+    bindings[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[5].descriptorCount = 1;
+    bindings[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[5].pImmutableSamplers = NULL;
     
     VkDescriptorSetLayoutCreateInfo layout_info = {};
     layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layout_info.bindingCount = 4;
+    layout_info.bindingCount = 6;
     layout_info.pBindings = bindings;
     
     if (vkCreateDescriptorSetLayout(vk_ctx->device, &layout_info, NULL, &vk_ctx->material_descriptor_set_layout) != VK_SUCCESS) {
@@ -973,10 +987,10 @@ static void create_ibl_descriptor_set_layout() {
 }
 
 static void create_descriptor_pool() {
-    // Pool sizes for material textures (3 samplers + 1 UBO per material)
+    // Pool sizes for material textures (5 samplers + 1 UBO per material)
     VkDescriptorPoolSize pool_sizes[2];
     pool_sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    pool_sizes[0].descriptorCount = (MAX_MATERIALS + 1) * 3;  // 3 textures per material (+ default)
+    pool_sizes[0].descriptorCount = (MAX_MATERIALS + 1) * 5;  // 5 textures per material (+ default)
     pool_sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     pool_sizes[1].descriptorCount = (MAX_MATERIALS + 1) * 1;  // 1 UBO per material (+ default)
     
@@ -2422,26 +2436,27 @@ static void create_default_descriptor_set() {
         return;
     }
 
-    // Default material UBO (2 vec4s)
+    // Default material UBO (3 vec4s)
     if (vk_ctx->default_material_uniform_buffer == VK_NULL_HANDLE) {
-        VkDeviceSize ubo_size = 32;
+        VkDeviceSize ubo_size = sizeof(float) * 12;
         CreateBuffer(ubo_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                      &vk_ctx->default_material_uniform_buffer, &vk_ctx->default_material_uniform_memory);
 
         void* mapped = NULL;
         if (vkMapMemory(vk_ctx->device, vk_ctx->default_material_uniform_memory, 0, ubo_size, 0, &mapped) == VK_SUCCESS) {
-            float params[8] = {
+            float params[12] = {
                 1.0f, 1.0f, 1.0f, 1.0f,  // baseColorFactor
-                0.0f, 0.5f, 0.5f, 0.0f   // metallicFactor, roughnessFactor, alphaCutoff, alphaMode(opaque)
+                0.0f, 0.5f, 0.5f, 0.0f,  // metallicFactor, roughnessFactor, alphaCutoff, alphaMode(opaque)
+                0.0f, 0.0f, 0.0f, 1.0f   // emissive RGB, occlusionStrength
             };
             memcpy(mapped, params, sizeof(params));
             vkUnmapMemory(vk_ctx->device, vk_ctx->default_material_uniform_memory);
         }
     }
 
-    // Bind base/mr to default white, normal to default flat normal
-    VkDescriptorImageInfo image_infos[3];
+    // Bind base/mr/occlusion/emissive to default white, normal to default flat normal
+    VkDescriptorImageInfo image_infos[5];
     image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     image_infos[0].imageView = vk_ctx->default_white_texture.view;
     image_infos[0].sampler = vk_ctx->default_white_texture.sampler;
@@ -2454,12 +2469,20 @@ static void create_default_descriptor_set() {
     image_infos[2].imageView = vk_ctx->default_normal_texture.view;
     image_infos[2].sampler = vk_ctx->default_normal_texture.sampler;
 
+    image_infos[3].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[3].imageView = vk_ctx->default_white_texture.view;
+    image_infos[3].sampler = vk_ctx->default_white_texture.sampler;
+
+    image_infos[4].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[4].imageView = vk_ctx->default_white_texture.view;
+    image_infos[4].sampler = vk_ctx->default_white_texture.sampler;
+
     VkDescriptorBufferInfo buffer_info = {};
     buffer_info.buffer = vk_ctx->default_material_uniform_buffer;
     buffer_info.offset = 0;
-    buffer_info.range = 32;
+    buffer_info.range = sizeof(float) * 12;
 
-    VkWriteDescriptorSet descriptor_writes[4];
+    VkWriteDescriptorSet descriptor_writes[6];
     for (int i = 0; i < 3; i++) {
         descriptor_writes[i] = {};
         descriptor_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -2480,7 +2503,25 @@ static void create_default_descriptor_set() {
     descriptor_writes[3].descriptorCount = 1;
     descriptor_writes[3].pBufferInfo = &buffer_info;
 
-    vkUpdateDescriptorSets(vk_ctx->device, 4, descriptor_writes, 0, NULL);
+    descriptor_writes[4] = {};
+    descriptor_writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[4].dstSet = vk_ctx->default_descriptor_set;
+    descriptor_writes[4].dstBinding = 4;
+    descriptor_writes[4].dstArrayElement = 0;
+    descriptor_writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    descriptor_writes[4].descriptorCount = 1;
+    descriptor_writes[4].pImageInfo = &image_infos[3];
+
+    descriptor_writes[5] = {};
+    descriptor_writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[5].dstSet = vk_ctx->default_descriptor_set;
+    descriptor_writes[5].dstBinding = 5;
+    descriptor_writes[5].dstArrayElement = 0;
+    descriptor_writes[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    descriptor_writes[5].descriptorCount = 1;
+    descriptor_writes[5].pImageInfo = &image_infos[4];
+
+    vkUpdateDescriptorSets(vk_ctx->device, 6, descriptor_writes, 0, NULL);
 
     LOG_SYSTEM("Created default descriptor set\n");
 }
@@ -4289,7 +4330,9 @@ struct Texture* GetTexture(int32_t texture_index) {
 // ============================================================================
 
 int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex, int32_t normal_tex,
-                          const float* base_color_factor, float metallic, float roughness,
+                          int32_t occlusion_tex, int32_t emissive_tex,
+                          const float* base_color_factor, const float* emissive_factor,
+                          float metallic, float roughness, float occlusion_strength,
                           int alpha_mode, float alpha_cutoff) {
     if (!vk_ctx || vk_ctx->material_count >= MAX_MATERIALS) {
         fprintf(stderr, "Cannot create material: max materials reached\n");
@@ -4302,6 +4345,8 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     material->base_color_texture_index = base_color_tex;
     material->metallic_roughness_texture_index = metallic_roughness_tex;
     material->normal_texture_index = normal_tex;
+    material->occlusion_texture_index = occlusion_tex;
+    material->emissive_texture_index = emissive_tex;
     
     if (base_color_factor) {
         material->base_color_factor[0] = base_color_factor[0];
@@ -4319,6 +4364,18 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     material->roughness_factor = roughness;
     material->alpha_mode = alpha_mode;
     material->alpha_cutoff = alpha_cutoff;
+    material->occlusion_strength = occlusion_strength;
+
+    if (emissive_factor) {
+        material->emissive_factor[0] = emissive_factor[0];
+        material->emissive_factor[1] = emissive_factor[1];
+        material->emissive_factor[2] = emissive_factor[2];
+    } else {
+        material->emissive_factor[0] = 0.0f;
+        material->emissive_factor[1] = 0.0f;
+        material->emissive_factor[2] = 0.0f;
+    }
+
     material->uniform_buffer = VK_NULL_HANDLE;
     material->uniform_memory = VK_NULL_HANDLE;
     
@@ -4338,30 +4395,36 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     struct Texture* base_tex = (base_color_tex >= 0) ? GetTexture(base_color_tex) : &vk_ctx->default_white_texture;
     struct Texture* mr_tex = (metallic_roughness_tex >= 0) ? GetTexture(metallic_roughness_tex) : &vk_ctx->default_white_texture;
     struct Texture* normal_texture = (normal_tex >= 0) ? GetTexture(normal_tex) : &vk_ctx->default_normal_texture;
+    struct Texture* occlusion_texture = (occlusion_tex >= 0) ? GetTexture(occlusion_tex) : &vk_ctx->default_white_texture;
+    struct Texture* emissive_texture = (emissive_tex >= 0) ? GetTexture(emissive_tex) : &vk_ctx->default_white_texture;
     
     if (!base_tex) base_tex = &vk_ctx->default_white_texture;
     if (!mr_tex) mr_tex = &vk_ctx->default_white_texture;
     if (!normal_texture) normal_texture = &vk_ctx->default_normal_texture;
+    if (!occlusion_texture) occlusion_texture = &vk_ctx->default_white_texture;
+    if (!emissive_texture) emissive_texture = &vk_ctx->default_white_texture;
     
-    // Create material UBO (2 vec4s: baseColorFactor + params)
-    VkDeviceSize ubo_size = 32;
+    // Create material UBO (3 vec4s: baseColorFactor + params + emissive/occlusion)
+    VkDeviceSize ubo_size = sizeof(float) * 12;
     CreateBuffer(ubo_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                  &material->uniform_buffer, &material->uniform_memory);
     void* mapped = NULL;
     if (vkMapMemory(vk_ctx->device, material->uniform_memory, 0, ubo_size, 0, &mapped) == VK_SUCCESS) {
-        float params[8] = {
+        float params[12] = {
             material->base_color_factor[0], material->base_color_factor[1],
             material->base_color_factor[2], material->base_color_factor[3],
             material->metallic_factor, material->roughness_factor,
-            material->alpha_cutoff, (float)material->alpha_mode
+            material->alpha_cutoff, (float)material->alpha_mode,
+            material->emissive_factor[0], material->emissive_factor[1],
+            material->emissive_factor[2], material->occlusion_strength
         };
         memcpy(mapped, params, sizeof(params));
         vkUnmapMemory(vk_ctx->device, material->uniform_memory);
     }
 
     // Update descriptor set
-    VkDescriptorImageInfo image_infos[3];
+    VkDescriptorImageInfo image_infos[5];
     image_infos[0].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     image_infos[0].imageView = base_tex->view;
     image_infos[0].sampler = base_tex->sampler;
@@ -4373,13 +4436,21 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     image_infos[2].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     image_infos[2].imageView = normal_texture->view;
     image_infos[2].sampler = normal_texture->sampler;
+
+    image_infos[3].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[3].imageView = occlusion_texture->view;
+    image_infos[3].sampler = occlusion_texture->sampler;
+
+    image_infos[4].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    image_infos[4].imageView = emissive_texture->view;
+    image_infos[4].sampler = emissive_texture->sampler;
     
     VkDescriptorBufferInfo buffer_info = {};
     buffer_info.buffer = material->uniform_buffer;
     buffer_info.offset = 0;
     buffer_info.range = ubo_size;
 
-    VkWriteDescriptorSet descriptor_writes[4];
+    VkWriteDescriptorSet descriptor_writes[6];
     for (int i = 0; i < 3; i++) {
         descriptor_writes[i] = {};
         descriptor_writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -4399,8 +4470,26 @@ int32_t CreatePBRMaterial(int32_t base_color_tex, int32_t metallic_roughness_tex
     descriptor_writes[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     descriptor_writes[3].descriptorCount = 1;
     descriptor_writes[3].pBufferInfo = &buffer_info;
+
+    descriptor_writes[4] = {};
+    descriptor_writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[4].dstSet = material->descriptor_set;
+    descriptor_writes[4].dstBinding = 4;
+    descriptor_writes[4].dstArrayElement = 0;
+    descriptor_writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    descriptor_writes[4].descriptorCount = 1;
+    descriptor_writes[4].pImageInfo = &image_infos[3];
+
+    descriptor_writes[5] = {};
+    descriptor_writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_writes[5].dstSet = material->descriptor_set;
+    descriptor_writes[5].dstBinding = 5;
+    descriptor_writes[5].dstArrayElement = 0;
+    descriptor_writes[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    descriptor_writes[5].descriptorCount = 1;
+    descriptor_writes[5].pImageInfo = &image_infos[4];
     
-    vkUpdateDescriptorSets(vk_ctx->device, 4, descriptor_writes, 0, NULL);
+    vkUpdateDescriptorSets(vk_ctx->device, 6, descriptor_writes, 0, NULL);
     
     vk_ctx->material_count++;
     LOG_SYSTEM("Created material %d with descriptor set\n", material_index);
