@@ -100,6 +100,10 @@ struct VisualState {
     int32_t obstacleMaterialIds[OBSTACLE_COUNT];
     int32_t playerMaterialId;
     int32_t edgeMaterialId;
+    int32_t floorMeshId;
+    int32_t obstacleMeshIds[OBSTACLE_COUNT];
+    int32_t playerMeshId;
+    int32_t edgeMeshId;
 };
 
 // ============================================================================

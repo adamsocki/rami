@@ -12,17 +12,17 @@
 - [x] Phase 1: Player system (`player_system.h/.cpp`)
 - [x] Phase 1: Track system (`track_system.h/.cpp`)
 - [x] Phase 1: Cartridge skeleton (`endless_runner_cartridge.cpp`) with basic state/input/update/render
-- [ ] Phase 2: Obstacle system implementation (`obstacle_system.cpp`)
-- [ ] Phase 2: Game state implementation (`game_state.cpp`)
-- [ ] Phase 3: Collision implementation (`collision_handler.cpp`)
-- [ ] Phase 4: Visual effects implementation (`visual_effects.cpp`)
+- [x] Phase 2: Obstacle system implementation (`obstacle_system.cpp`)
+- [x] Phase 2: Game state implementation (`game_state.cpp`)
+- [x] Phase 3: Collision implementation (`collision_handler.cpp`)
+- [x] Phase 4: Visual effects implementation (`visual_effects.cpp`)
 
 ## Next Steps (Developer Handoff)
 
-1. Implement `src/endless_runner/obstacle_system.cpp` and wire it into `EndlessRunnerUpdate`.
-2. Implement `src/endless_runner/game_state.cpp` (speed progression, score/high score handling).
-3. Implement `src/endless_runner/collision_handler.cpp` and call `CollisionCheck` in the update loop.
-4. Implement `src/endless_runner/visual_effects.cpp` and hook materials/IBL into the render path.
+1. Add lane edge rendering and simplified bloom (`shaders/frag.glsl`) for the synthwave look.
+2. Add game-over/restart UI prompt and restart cooldown feedback.
+3. Tune obstacle sizes/spawn rules and collision volumes for fair gameplay.
+4. Run the gameplay/visual/performance test checklists and update results.
 
 ## Session Handoff Checklist (Do Every Session)
 
@@ -33,13 +33,13 @@
 
 ## Last Implemented Notes
 
-- Summary: Phase 1 naming aligned to PascalCase/lowerCamel and guide updated to match; cartridge example synced to current skeleton.
-- Files: `src/cartridges/endless_runner_cartridge.cpp`, `src/endless_runner/endless_runner_types.h`, `src/endless_runner/player_system.cpp`, `src/endless_runner/track_system.cpp`, `plans/endless_runner/IMPLEMENTATION_GUIDE.md`.
+- Summary: Implemented obstacle, game state, collision, and visual effects systems; added per-material cube meshes, wired update/render/restart flow, and refreshed guide status.
+- Files: `src/endless_runner/obstacle_system.cpp`, `src/endless_runner/game_state.cpp`, `src/endless_runner/collision_handler.cpp`, `src/endless_runner/visual_effects.cpp`, `src/endless_runner/endless_runner_types.h`, `src/endless_runner/er_utils.h`, `src/cartridges/endless_runner_cartridge.cpp`, `CMakeLists.txt`, `plans/endless_runner/IMPLEMENTATION_GUIDE.md`.
 
 ## Known Gaps / Risks
 
-- `obstacle_system.cpp`, `game_state.cpp`, `collision_handler.cpp`, `visual_effects.cpp` are not implemented yet.
-- Cartridge update loop does not yet call obstacle/game state/collision/visual effects systems.
+- Phase 5 effects (bloom + lane edges) are still pending.
+- Synthwave IBL assets must exist under `assets/env/synthwave` for full lighting.
 
 ---
 
@@ -150,26 +150,30 @@ shaders/
 Status: `endless_runner_types.h`, `endless_runner.h`, `er_utils.h`, `player_system.h/.cpp`, `track_system.h/.cpp`,
 `obstacle_system.h`, `game_state.h`, `collision_handler.h`, `visual_effects.h`, and
 `endless_runner_cartridge.cpp` are implemented. The `obstacle_system.cpp`, `game_state.cpp`,
-`collision_handler.cpp`, and `visual_effects.cpp` implementations are pending.
+`collision_handler.cpp`, and `visual_effects.cpp` implementations are now in place.
 
 ### Update CMakeLists.txt
 ```cmake
 # Add to SOURCES list:
 set(ENDLESS_RUNNER_SOURCES
     src/cartridges/endless_runner_cartridge.cpp
+    src/endless_runner/obstacle_system.cpp
+    src/endless_runner/game_state.cpp
+    src/endless_runner/collision_handler.cpp
+    src/endless_runner/visual_effects.cpp
     src/endless_runner/player_system.cpp
     src/endless_runner/track_system.cpp
 )
 
 list(APPEND SOURCES ${ENDLESS_RUNNER_SOURCES})
 ```
-Add the remaining `.cpp` sources to `ENDLESS_RUNNER_SOURCES` when they are implemented.
+Keep `ENDLESS_RUNNER_SOURCES` in sync with the subsystem `.cpp` files as new ones are added.
 
 ---
 
 ## 4. Phase 1: Foundation
 
-Status: Steps 1.1-1.5 are complete. Step 1.6 is partially complete (basic cartridge state, input, update, and render).
+Status: Steps 1.1-1.6 are complete (cartridge wired to gameplay, collision, and visuals).
 
 ### Step 1.1: Create Type Definitions
 Status: Done.
@@ -181,41 +185,45 @@ Status: Done.
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
-#define ER_LANE_COUNT           3
-#define ER_LANE_WIDTH           2.5f
-#define ER_TRACK_WIDTH          (ER_LANE_COUNT * ER_LANE_WIDTH)
+#define ER_LANE_COUNT 3
+#define ER_LANE_WIDTH 2.5f
+#define ER_TRACK_WIDTH (ER_LANE_COUNT * ER_LANE_WIDTH)
 
-#define ER_MAX_TRACK_SEGMENTS   64
-#define ER_MAX_OBSTACLES        256
-#define ER_SEGMENT_LENGTH       10.0f
-#define ER_VISIBLE_DISTANCE     150.0f
+#define ER_MAX_TRACK_SEGMENTS 64
+#define ER_MAX_OBSTACLES 256
+#define ER_SEGMENT_LENGTH 10.0f
+#define ER_VISIBLE_DISTANCE 150.0f
 
-#define ER_PLAYER_HEIGHT        1.0f
-#define ER_GRAVITY              25.0f
-#define ER_JUMP_FORCE           12.0f
-#define ER_DOUBLE_JUMP_FORCE    10.0f
-#define ER_LANE_CHANGE_SPEED    15.0f
+#define ER_PLAYER_HEIGHT 1.0f
+#define ER_GRAVITY 25.0f
+#define ER_JUMP_FORCE 12.0f
+#define ER_DOUBLE_JUMP_FORCE 10.0f
+#define ER_LANE_CHANGE_SPEED 15.0f
 
-#define ER_BASE_SPEED           15.0f
-#define ER_MAX_SPEED            50.0f
-#define ER_SPEED_INCREASE       0.08f
-#define ER_SPEED_INTERVAL       10.0f
+#define ER_BASE_SPEED 15.0f
+#define ER_MAX_SPEED 50.0f
+#define ER_SPEED_INCREASE 0.08f
+#define ER_SPEED_INTERVAL 10.0f
 
 #define ER_OBSTACLE_SPAWN_CHANCE 0.4f
-#define ER_RESTART_COOLDOWN     1.5f
+#define ER_RESTART_COOLDOWN 1.5f
 
 // ============================================================================
 // ENUMS
 // ============================================================================
 
 enum ObstacleType {
-    OBSTACLE_LOW_BLOCK = 0,    // Jump over
-    OBSTACLE_HIGH_BLOCK,       // Slide under (future)
-    OBSTACLE_FULL_BLOCK,       // Avoid by lane change
+    OBSTACLE_LOW_BLOCK = 0,
+    OBSTACLE_HIGH_BLOCK,
+    OBSTACLE_FULL_BLOCK,
     OBSTACLE_COUNT
 };
 
@@ -232,11 +240,11 @@ enum GamePhase {
 struct PlayerData {
     float position[3];
     float velocity[3];
-    int currentLane;           // 0, 1, 2 (left, center, right)
+    int currentLane;
     int targetLane;
     int grounded;
     int canDoubleJump;
-    float laneLerp;            // 0.0 to 1.0 for smooth lane change
+    float laneLerp;
 };
 
 struct TrackSegment {
@@ -274,6 +282,10 @@ struct VisualState {
     int32_t obstacleMaterialIds[OBSTACLE_COUNT];
     int32_t playerMaterialId;
     int32_t edgeMaterialId;
+    int32_t floorMeshId;
+    int32_t obstacleMeshIds[OBSTACLE_COUNT];
+    int32_t playerMeshId;
+    int32_t edgeMeshId;
 };
 
 // ============================================================================
@@ -281,26 +293,25 @@ struct VisualState {
 // ============================================================================
 
 struct EndlessRunnerState {
-    // Subsystems
     struct PlayerData player;
     struct GameState game;
     struct VisualState visuals;
 
-    // Track segments (ring buffer)
     struct TrackSegment segments[ER_MAX_TRACK_SEGMENTS];
     int segmentCount;
     float nextSegmentZ;
 
-    // Obstacles (pool)
     struct ObstacleData obstacles[ER_MAX_OBSTACLES];
     int obstacleCount;
 
-    // Rendering
     int32_t cubeMeshIndex;
 
-    // State
     int initialized;
 };
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // ENDLESS_RUNNER_TYPES_H
 ```
@@ -347,8 +358,10 @@ Status: Done.
 #ifndef ER_UTILS_H
 #define ER_UTILS_H
 
-#include <stdlib.h>
 #include <math.h>
+#include <stdlib.h>
+
+#include "endless_runner_types.h"
 
 static inline float ErRandomFloat(float minValue, float maxValue) {
     return minValue + (maxValue - minValue) * ((float)rand() / (float)RAND_MAX);
@@ -374,9 +387,33 @@ static inline float ErSmoothStep(float edge0, float edge1, float value) {
 }
 
 static inline float ErLaneX(int lane) {
-    // Lane 0 = left, 1 = center, 2 = right
-    // Center lane (1) is at x=0
-    return (lane - 1) * ER_LANE_WIDTH;
+    return (float)(lane - 1) * ER_LANE_WIDTH;
+}
+
+static inline void ErGetObstacleDimensions(int type, float* width, float* height, float* depth) {
+    float w = 0.8f;
+    float h = 0.8f;
+    float d = 0.8f;
+
+    switch (type) {
+        case OBSTACLE_LOW_BLOCK:
+            h = 0.6f;
+            break;
+        case OBSTACLE_HIGH_BLOCK:
+            h = 1.4f;
+            break;
+        case OBSTACLE_FULL_BLOCK:
+            w = 1.0f;
+            h = 1.0f;
+            d = 1.0f;
+            break;
+        default:
+            break;
+    }
+
+    if (width) *width = w;
+    if (height) *height = h;
+    if (depth) *depth = d;
 }
 
 #endif // ER_UTILS_H
@@ -599,7 +636,7 @@ void TrackReset(struct EndlessRunnerState* state) {
 ```
 
 ### Step 1.6: Implement Cartridge
-Status: Partial (basic state, input, update, and render only; obstacles/game state/visual effects not wired yet).
+Status: Done (cartridge wires gameplay, obstacles, collision, and visual effects).
 
 **File: `src/cartridges/endless_runner_cartridge.cpp`**
 ```c
@@ -617,14 +654,13 @@ Status: Partial (basic state, input, update, and render only; obstacles/game sta
 #include "../rami.h"
 #include "../vulkan.h"
 
+// Forward declarations
 static void EndlessRunnerInit(void);
 static void EndlessRunnerCleanup(void);
 static void EndlessRunnerInput(void);
 static void EndlessRunnerUpdate(void);
 static void EndlessRunnerRender(void);
 static void RenderGameUi(struct EndlessRunnerState* state);
-static void InitGameState(struct EndlessRunnerState* state);
-static void UpdateGameState(struct EndlessRunnerState* state, float dt);
 
 struct EndlessRunnerState* GetERState(void) {
     if (!rami) return NULL;
@@ -667,11 +703,14 @@ static void EndlessRunnerInit(void) {
         return;
     }
 
-    InitGameState(state);
+    GameStateInit(&state->game);
     PlayerInit(&state->player);
     TrackInit(state);
+    ObstacleInit(state);
+    VisualEffectsInit(state);
 
-    state->cubeMeshIndex = vkContext->default_cube_mesh_index;
+    (void)vkContext;
+    state->cubeMeshIndex = -1;
     state->initialized = 1;
 
     struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
@@ -692,6 +731,9 @@ static void EndlessRunnerCleanup(void) {
     if (!state) return;
 
     state->initialized = 0;
+
+    VisualEffectsCleanup(state);
+
     free(state);
 
     struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
@@ -712,6 +754,7 @@ static void EndlessRunnerInput(void) {
     static int leftPressed = 0;
     static int rightPressed = 0;
     static int jumpPressed = 0;
+    static int restartPressed = 0;
 
     int left = glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS ||
                glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS;
@@ -720,20 +763,30 @@ static void EndlessRunnerInput(void) {
     int jump = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS ||
                glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS ||
                glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS;
+    int restart = glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS ||
+                  glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS ||
+                  glfwGetKey(window, GLFW_KEY_KP_ENTER) == GLFW_PRESS;
 
-    if (left && !leftPressed) {
-        PlayerMoveLeft(&state->player);
-    }
-    if (right && !rightPressed) {
-        PlayerMoveRight(&state->player);
-    }
-    if (jump && !jumpPressed) {
-        PlayerJump(&state->player);
+    if (state->game.phase == PHASE_PLAYING) {
+        if (left && !leftPressed) {
+            PlayerMoveLeft(&state->player);
+        }
+        if (right && !rightPressed) {
+            PlayerMoveRight(&state->player);
+        }
+        if (jump && !jumpPressed) {
+            PlayerJump(&state->player);
+        }
+    } else if (state->game.phase == PHASE_GAME_OVER) {
+        if (restart && !restartPressed && state->game.restartTimer <= 0.0f) {
+            GameStateRestart(state);
+        }
     }
 
     leftPressed = left;
     rightPressed = right;
     jumpPressed = jump;
+    restartPressed = restart;
 }
 
 static void EndlessRunnerUpdate(void) {
@@ -743,11 +796,16 @@ static void EndlessRunnerUpdate(void) {
     float dt = (float)rami->deltaTime;
     if (dt <= 0.0f) return;
 
+    GameStateUpdate(&state->game, dt);
+
     if (state->game.phase == PHASE_PLAYING) {
-        UpdateGameState(state, dt);
         PlayerUpdate(&state->player, state->game.speed, dt);
         TrackUpdate(state, dt);
+        ObstacleUpdate(state, dt);
+        CollisionCheck(state);
     }
+
+    VisualEffectsUpdate(state, dt);
 }
 
 static void EndlessRunnerRender(void) {
@@ -766,7 +824,41 @@ static void EndlessRunnerRender(void) {
         Mat4Scale(model, ER_TRACK_WIDTH, 0.2f, ER_SEGMENT_LENGTH);
 
         float floorColor[4] = {0.1f, 0.1f, 0.15f, 1.0f};
-        AddInstance(model, floorColor, state->cubeMeshIndex);
+        int32_t floorMeshId = state->visuals.floorMeshId >= 0 ? state->visuals.floorMeshId : state->cubeMeshIndex;
+        AddInstance(model, floorColor, floorMeshId);
+    }
+
+    for (int i = 0; i < state->obstacleCount; i++) {
+        struct ObstacleData* obs = &state->obstacles[i];
+        if (!obs->active) continue;
+
+        float width = 0.8f;
+        float height = 0.8f;
+        float depth = 0.8f;
+        ErGetObstacleDimensions(obs->type, &width, &height, &depth);
+
+        mat4 model;
+        Mat4Identity(model);
+        Mat4Translate(model, obs->position[0], obs->position[1], obs->position[2]);
+        Mat4Scale(model, width, height, depth);
+
+        float obsColor[4] = {1.0f, 0.4f, 0.0f, 1.0f};
+        if (obs->type == OBSTACLE_HIGH_BLOCK) {
+            obsColor[0] = 1.0f;
+            obsColor[1] = 0.0f;
+            obsColor[2] = 0.25f;
+        } else if (obs->type == OBSTACLE_FULL_BLOCK) {
+            obsColor[0] = 1.0f;
+            obsColor[1] = 0.0f;
+            obsColor[2] = 0.0f;
+        }
+
+        int32_t obstacleMeshId = state->cubeMeshIndex;
+        if (obs->type >= 0 && obs->type < OBSTACLE_COUNT &&
+            state->visuals.obstacleMeshIds[obs->type] >= 0) {
+            obstacleMeshId = state->visuals.obstacleMeshIds[obs->type];
+        }
+        AddInstance(model, obsColor, obstacleMeshId);
     }
 
     {
@@ -779,7 +871,8 @@ static void EndlessRunnerRender(void) {
         Mat4Scale(model, 0.6f, ER_PLAYER_HEIGHT, 0.6f);
 
         float playerColor[4] = {0.2f, 0.8f, 1.0f, 1.0f};
-        AddInstance(model, playerColor, state->cubeMeshIndex);
+        int32_t playerMeshId = state->visuals.playerMeshId >= 0 ? state->visuals.playerMeshId : state->cubeMeshIndex;
+        AddInstance(model, playerColor, playerMeshId);
     }
 
     EndInstanceBatch();
@@ -805,28 +898,6 @@ static void RenderGameUi(struct EndlessRunnerState* state) {
 
     ImGui::End();
 }
-
-static void InitGameState(struct EndlessRunnerState* state) {
-    if (!state) return;
-
-    state->game.phase = PHASE_PLAYING;
-    state->game.speed = ER_BASE_SPEED;
-    state->game.speedMultiplier = 1.0f;
-    state->game.distance = 0.0f;
-    state->game.timeElapsed = 0.0f;
-    state->game.timeSinceSpeedUp = 0.0f;
-    state->game.score = 0;
-    state->game.restartTimer = 0.0f;
-}
-
-static void UpdateGameState(struct EndlessRunnerState* state, float dt) {
-    if (!state) return;
-    if (state->game.phase != PHASE_PLAYING) return;
-
-    state->game.timeElapsed += dt;
-    state->game.distance += state->game.speed * dt;
-    state->game.score = (int)state->game.distance;
-}
 ```
 
 ---
@@ -834,7 +905,7 @@ static void UpdateGameState(struct EndlessRunnerState* state, float dt) {
 ## 5. Phase 2: Core Gameplay
 
 ### Step 2.1: Implement Obstacle System
-Status: Pending (header only).
+Status: Done.
 
 **File: `src/endless_runner/obstacle_system.h`**
 ```c
@@ -853,49 +924,57 @@ void ObstacleReset(struct EndlessRunnerState* state);
 
 **File: `src/endless_runner/obstacle_system.cpp`**
 ```c
-#include "obstacle_system.h"
-#include "er_utils.h"
 #include <string.h>
 
+#include "obstacle_system.h"
+#include "er_utils.h"
+
 void ObstacleInit(struct EndlessRunnerState* state) {
+    if (!state) return;
+
     memset(state->obstacles, 0, sizeof(state->obstacles));
     state->obstacleCount = 0;
 
-    // Spawn obstacles from initial track segments
     for (int i = 0; i < state->segmentCount; i++) {
         ObstacleSpawnFromSegment(state, &state->segments[i]);
     }
 }
 
 void ObstacleSpawnFromSegment(struct EndlessRunnerState* state, struct TrackSegment* seg) {
+    if (!state || !seg) return;
+
     for (int lane = 0; lane < ER_LANE_COUNT; lane++) {
         if (!seg->hasObstacle[lane]) continue;
         if (state->obstacleCount >= ER_MAX_OBSTACLES) return;
 
         struct ObstacleData* obs = &state->obstacles[state->obstacleCount];
+        float height = 0.8f;
+
+        ErGetObstacleDimensions(seg->obstacleType[lane], NULL, &height, NULL);
+
         obs->position[0] = ErLaneX(lane);
-        obs->position[1] = 0.5f;  // Half height above ground
-        obs->position[2] = seg->positionZ + ER_SEGMENT_LENGTH / 2.0f;
+        obs->position[1] = height * 0.5f;
+        obs->position[2] = seg->positionZ + ER_SEGMENT_LENGTH * 0.5f;
         obs->type = seg->obstacleType[lane];
         obs->lane = lane;
         obs->active = 1;
 
         state->obstacleCount++;
 
-        // Mark as spawned so we don't respawn
         seg->hasObstacle[lane] = 0;
     }
 }
 
 void ObstacleUpdate(struct EndlessRunnerState* state, float dt) {
+    if (!state) return;
+    if (dt <= 0.0f) return;
+
     float movement = state->game.speed * dt;
 
-    // Move obstacles toward player
     for (int i = 0; i < state->obstacleCount; i++) {
         state->obstacles[i].position[2] -= movement;
     }
 
-    // Remove obstacles that passed the player
     int write = 0;
     for (int read = 0; read < state->obstacleCount; read++) {
         if (state->obstacles[read].position[2] > -5.0f) {
@@ -907,19 +986,19 @@ void ObstacleUpdate(struct EndlessRunnerState* state, float dt) {
     }
     state->obstacleCount = write;
 
-    // Spawn obstacles from new segments
     for (int i = 0; i < state->segmentCount; i++) {
         ObstacleSpawnFromSegment(state, &state->segments[i]);
     }
 }
 
 void ObstacleReset(struct EndlessRunnerState* state) {
+    if (!state) return;
     ObstacleInit(state);
 }
 ```
 
 ### Step 2.2: Implement Game State
-Status: Pending (header only).
+Status: Done.
 
 **File: `src/endless_runner/game_state.h`**
 ```c
@@ -938,12 +1017,15 @@ void GameStateGameOver(struct EndlessRunnerState* state);
 
 **File: `src/endless_runner/game_state.cpp`**
 ```c
+#include <string.h>
+
 #include "game_state.h"
 #include "endless_runner.h"
 #include "er_utils.h"
-#include <string.h>
 
 void GameStateInit(struct GameState* game) {
+    if (!game) return;
+
     memset(game, 0, sizeof(struct GameState));
     game->phase = PHASE_PLAYING;
     game->speed = ER_BASE_SPEED;
@@ -951,35 +1033,54 @@ void GameStateInit(struct GameState* game) {
 }
 
 void GameStateUpdate(struct GameState* game, float dt) {
+    if (!game) return;
+    if (dt <= 0.0f) return;
+
+    if (game->phase == PHASE_GAME_OVER || game->phase == PHASE_RESTARTING) {
+        if (game->restartTimer > 0.0f) {
+            game->restartTimer -= dt;
+            if (game->restartTimer < 0.0f) {
+                game->restartTimer = 0.0f;
+            }
+        }
+        return;
+    }
+
     if (game->phase != PHASE_PLAYING) return;
 
     game->timeElapsed += dt;
     game->distance += game->speed * dt;
     game->score = (int)game->distance;
 
-    // Speed progression
     game->timeSinceSpeedUp += dt;
     if (game->timeSinceSpeedUp >= ER_SPEED_INTERVAL) {
         game->timeSinceSpeedUp = 0.0f;
         game->speedMultiplier += ER_SPEED_INCREASE;
         game->speed = ErClamp(ER_BASE_SPEED * game->speedMultiplier,
-                               ER_BASE_SPEED, ER_MAX_SPEED);
+                              ER_BASE_SPEED, ER_MAX_SPEED);
     }
 }
 
 void GameStateGameOver(struct EndlessRunnerState* state) {
-    state->game.phase = PHASE_GAME_OVER;
+    if (!state) return;
+    if (state->game.phase == PHASE_GAME_OVER) return;
 
-    // Update high score
+    state->game.phase = PHASE_GAME_OVER;
+    state->game.restartTimer = ER_RESTART_COOLDOWN;
+
     if (state->game.score > state->game.highScore) {
         state->game.highScore = state->game.score;
     }
 }
 
 void GameStateRestart(struct EndlessRunnerState* state) {
-    PlayerReset(&state->player);
+    if (!state) return;
+
+    int highScore = state->game.highScore;
     GameStateInit(&state->game);
-    state->game.highScore = state->game.highScore; // Preserve high score
+    state->game.highScore = highScore;
+
+    PlayerReset(&state->player);
     TrackReset(state);
     ObstacleReset(state);
 }
@@ -990,7 +1091,7 @@ void GameStateRestart(struct EndlessRunnerState* state) {
 ## 6. Phase 3: Collision & Game State
 
 ### Step 3.1: Implement Collision Detection
-Status: Pending (header only).
+Status: Done.
 
 **File: `src/endless_runner/collision_handler.h`**
 ```c
@@ -1006,37 +1107,38 @@ void CollisionCheck(struct EndlessRunnerState* state);
 
 **File: `src/endless_runner/collision_handler.cpp`**
 ```c
+#include <math.h>
+
 #include "collision_handler.h"
 #include "game_state.h"
 #include "er_utils.h"
-#include <math.h>
 
-// Simple AABB collision
 static int CheckAABB(float ax, float ay, float az, float aw, float ah, float ad,
                      float bx, float by, float bz, float bw, float bh, float bd) {
-    return (fabsf(ax - bx) < (aw + bw) / 2.0f) &&
-           (fabsf(ay - by) < (ah + bh) / 2.0f) &&
-           (fabsf(az - bz) < (ad + bd) / 2.0f);
+    return (fabsf(ax - bx) < (aw + bw) * 0.5f) &&
+           (fabsf(ay - by) < (ah + bh) * 0.5f) &&
+           (fabsf(az - bz) < (ad + bd) * 0.5f);
 }
 
 void CollisionCheck(struct EndlessRunnerState* state) {
+    if (!state) return;
     if (state->game.phase != PHASE_PLAYING) return;
 
     struct PlayerData* player = &state->player;
 
-    // Player hitbox (slightly smaller than visual)
-    float pw = 0.5f;
+    float pw = 0.6f;
     float ph = ER_PLAYER_HEIGHT * 0.9f;
-    float pd = 0.5f;
+    float pd = 0.6f;
 
     for (int i = 0; i < state->obstacleCount; i++) {
         struct ObstacleData* obs = &state->obstacles[i];
         if (!obs->active) continue;
 
-        // Obstacle hitbox
-        float ow = 0.7f;
-        float oh = 0.9f;
-        float od = 0.7f;
+        float ow = 0.8f;
+        float oh = 0.8f;
+        float od = 0.8f;
+
+        ErGetObstacleDimensions(obs->type, &ow, &oh, &od);
 
         if (CheckAABB(player->position[0], player->position[1], player->position[2],
                       pw, ph, pd,
@@ -1054,7 +1156,7 @@ void CollisionCheck(struct EndlessRunnerState* state) {
 ## 7. Phase 4: Graphics & Visual Design
 
 ### Step 4.1: Implement Visual Effects System
-Status: Pending (header only).
+Status: Done.
 
 **File: `src/endless_runner/visual_effects.h`**
 ```c
@@ -1072,116 +1174,121 @@ void VisualEffectsCleanup(struct EndlessRunnerState* state);
 
 **File: `src/endless_runner/visual_effects.cpp`**
 ```c
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+
 #include "visual_effects.h"
+#include "er_utils.h"
 #include "../vulkan.h"
 #include "../systems/light_system.h"
-#include "er_utils.h"
-#include <math.h>
+#include "../rami.h"
 
-// Color definitions (linear space)
-static float COLOR_FLOOR[4] = {0.05f, 0.05f, 0.08f, 1.0f};
-static float COLOR_FLOOR_EMISSIVE[3] = {0.0f, 0.1f, 0.1f};
+static const struct Vertex ER_CUBE_VERTICES[] = {
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f, -0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f,  1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, { 0.0f, 0.0f, 1.0f, -1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f,  1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, { 1.0f, 0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}}
+};
 
-static float COLOR_OBSTACLE_LOW[4] = {1.0f, 0.4f, 0.0f, 1.0f};
-static float COLOR_OBSTACLE_HIGH[4] = {1.0f, 0.0f, 0.25f, 1.0f};
-static float COLOR_OBSTACLE_FULL[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+static const uint32_t ER_CUBE_INDICES[] = {
+    0, 1, 2,  2, 3, 0,
+    4, 6, 5,  6, 4, 7,
+    8, 9, 10,  10, 11, 8,
+    12, 14, 13,  14, 12, 15,
+    16, 18, 17,  18, 16, 19,
+    20, 21, 22,  22, 23, 20
+};
 
-static float COLOR_PLAYER[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-static float COLOR_PLAYER_EMISSIVE[3] = {0.2f, 0.8f, 0.9f};
-
-static float COLOR_EDGE[4] = {1.0f, 0.0f, 1.0f, 1.0f};
+static int32_t CreateCubeMeshForMaterial(int32_t materialId) {
+    if (materialId < 0) return -1;
+    return CreateMesh(ER_CUBE_VERTICES,
+                      (uint32_t)(sizeof(ER_CUBE_VERTICES) / sizeof(ER_CUBE_VERTICES[0])),
+                      ER_CUBE_INDICES,
+                      (uint32_t)(sizeof(ER_CUBE_INDICES) / sizeof(ER_CUBE_INDICES[0])),
+                      materialId);
+}
 
 void VisualEffectsInit(struct EndlessRunnerState* state) {
+    if (!state) return;
+
     struct VisualState* vis = &state->visuals;
-    struct VulkanContext* vkContext = GetVulkanContext();
-    if (!vkContext) return;
 
     vis->fovCurrent = 60.0f;
     vis->fovTarget = 60.0f;
-    vis->emissivePulse = 0.0f;
+    vis->emissivePulse = 1.0f;
     vis->speedLinesIntensity = 0.0f;
-
-    // Create PBR materials for game objects
-    // Floor material - dark metallic with subtle cyan emissive
-    vis->floorMaterialId = CreatePBRMaterial(
-        -1,  // base color texture (none, use factor)
-        -1,  // metallic roughness texture
-        -1,  // normal texture
-        -1,  // occlusion texture
-        -1   // emissive texture
-    );
-    if (vis->floorMaterialId >= 0) {
-        struct PBRMaterial* mat = &vkContext->materials[vis->floorMaterialId];
-        mat->base_color_factor[0] = 0.08f;
-        mat->base_color_factor[1] = 0.08f;
-        mat->base_color_factor[2] = 0.12f;
-        mat->base_color_factor[3] = 1.0f;
-        mat->metallic_factor = 0.7f;
-        mat->roughness_factor = 0.4f;
-        mat->emissive_factor[0] = 0.0f;
-        mat->emissive_factor[1] = 0.15f;
-        mat->emissive_factor[2] = 0.15f;
-    }
-
-    // Obstacle materials with bright emissive
-    const float* obsColors[OBSTACLE_COUNT] = {
-        COLOR_OBSTACLE_LOW,
-        COLOR_OBSTACLE_HIGH,
-        COLOR_OBSTACLE_FULL
-    };
-    float obsEmissive[OBSTACLE_COUNT][3] = {
-        {2.0f, 0.6f, 0.0f},   // Orange glow
-        {2.0f, 0.0f, 0.4f},   // Red-pink glow
-        {2.5f, 0.0f, 0.0f}    // Red glow
-    };
+    vis->floorMaterialId = -1;
+    vis->playerMaterialId = -1;
+    vis->edgeMaterialId = -1;
+    vis->floorMeshId = -1;
+    vis->playerMeshId = -1;
+    vis->edgeMeshId = -1;
 
     for (int i = 0; i < OBSTACLE_COUNT; i++) {
-        vis->obstacleMaterialIds[i] = CreatePBRMaterial(-1, -1, -1, -1, -1);
-        if (vis->obstacleMaterialIds[i] >= 0) {
-            struct PBRMaterial* mat = &vkContext->materials[vis->obstacleMaterialIds[i]];
-            mat->base_color_factor[0] = obsColors[i][0];
-            mat->base_color_factor[1] = obsColors[i][1];
-            mat->base_color_factor[2] = obsColors[i][2];
-            mat->base_color_factor[3] = 1.0f;
-            mat->metallic_factor = 0.85f;
-            mat->roughness_factor = 0.15f;
-            mat->emissive_factor[0] = obsEmissive[i][0];
-            mat->emissive_factor[1] = obsEmissive[i][1];
-            mat->emissive_factor[2] = obsEmissive[i][2];
-        }
+        vis->obstacleMaterialIds[i] = -1;
+        vis->obstacleMeshIds[i] = -1;
     }
 
-    // Player material - white chrome with cyan emissive
-    vis->playerMaterialId = CreatePBRMaterial(-1, -1, -1, -1, -1);
-    if (vis->playerMaterialId >= 0) {
-        struct PBRMaterial* mat = &vkContext->materials[vis->playerMaterialId];
-        mat->base_color_factor[0] = 1.0f;
-        mat->base_color_factor[1] = 1.0f;
-        mat->base_color_factor[2] = 1.0f;
-        mat->base_color_factor[3] = 1.0f;
-        mat->metallic_factor = 0.95f;
-        mat->roughness_factor = 0.1f;
-        mat->emissive_factor[0] = COLOR_PLAYER_EMISSIVE[0];
-        mat->emissive_factor[1] = COLOR_PLAYER_EMISSIVE[1];
-        mat->emissive_factor[2] = COLOR_PLAYER_EMISSIVE[2];
+    if (rami) {
+        vis->fovCurrent = rami->camera.fov;
+        vis->fovTarget = rami->camera.fov;
     }
 
-    // Track edge material - magenta emissive
-    vis->edgeMaterialId = CreatePBRMaterial(-1, -1, -1, -1, -1);
-    if (vis->edgeMaterialId >= 0) {
-        struct PBRMaterial* mat = &vkContext->materials[vis->edgeMaterialId];
-        mat->base_color_factor[0] = 1.0f;
-        mat->base_color_factor[1] = 0.0f;
-        mat->base_color_factor[2] = 1.0f;
-        mat->base_color_factor[3] = 1.0f;
-        mat->metallic_factor = 0.9f;
-        mat->roughness_factor = 0.2f;
-        mat->emissive_factor[0] = 2.0f;
-        mat->emissive_factor[1] = 0.0f;
-        mat->emissive_factor[2] = 2.0f;
+    if (!GetVulkanContext()) return;
+
+    static const float ER_BASE_COLOR[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    static const float ER_FLOOR_EMISSIVE[3] = {0.0f, 0.15f, 0.15f};
+    static const float ER_OBSTACLE_EMISSIVE[OBSTACLE_COUNT][3] = {
+        {2.0f, 0.6f, 0.0f},
+        {2.0f, 0.0f, 0.4f},
+        {2.5f, 0.0f, 0.0f}
+    };
+    static const float ER_PLAYER_EMISSIVE[3] = {0.2f, 0.8f, 0.9f};
+    static const float ER_EDGE_EMISSIVE[3] = {2.0f, 0.0f, 2.0f};
+
+    vis->floorMaterialId = CreatePBRMaterial(-1, -1, -1, -1, -1,
+                                             ER_BASE_COLOR, ER_FLOOR_EMISSIVE,
+                                             0.7f, 0.4f, 1.0f, 0, 0.5f);
+    vis->floorMeshId = CreateCubeMeshForMaterial(vis->floorMaterialId);
+
+    for (int i = 0; i < OBSTACLE_COUNT; i++) {
+        vis->obstacleMaterialIds[i] = CreatePBRMaterial(-1, -1, -1, -1, -1,
+                                                        ER_BASE_COLOR, ER_OBSTACLE_EMISSIVE[i],
+                                                        0.85f, 0.15f, 1.0f, 0, 0.5f);
+        vis->obstacleMeshIds[i] = CreateCubeMeshForMaterial(vis->obstacleMaterialIds[i]);
     }
 
-    // Configure lighting for synthwave aesthetic
+    vis->playerMaterialId = CreatePBRMaterial(-1, -1, -1, -1, -1,
+                                              ER_BASE_COLOR, ER_PLAYER_EMISSIVE,
+                                              0.95f, 0.1f, 1.0f, 0, 0.5f);
+    vis->playerMeshId = CreateCubeMeshForMaterial(vis->playerMaterialId);
+
+    vis->edgeMaterialId = CreatePBRMaterial(-1, -1, -1, -1, -1,
+                                            ER_BASE_COLOR, ER_EDGE_EMISSIVE,
+                                            0.9f, 0.2f, 1.0f, 0, 0.5f);
+    vis->edgeMeshId = CreateCubeMeshForMaterial(vis->edgeMaterialId);
+
     g_light_system.ambient_color[0] = 0.05f;
     g_light_system.ambient_color[1] = 0.02f;
     g_light_system.ambient_color[2] = 0.08f;
@@ -1193,34 +1300,94 @@ void VisualEffectsInit(struct EndlessRunnerState* state) {
     g_light_system.emissive_multiplier = 1.5f;
     g_light_system.dirty = 1;
 
-    // Load IBL environment (if available)
-    SetEnvironmentPrefilteredFromDirectory("assets/env/synthwave");
+    if (!SetEnvironmentPrefilteredFromDirectory("assets/env/synthwave")) {
+        fprintf(stderr, "Endless Runner: Failed to load synthwave IBL assets\n");
+    }
 }
 
 void VisualEffectsUpdate(struct EndlessRunnerState* state, float dt) {
+    if (!state) return;
+    if (dt <= 0.0f) return;
+
     struct VisualState* vis = &state->visuals;
 
-    // Speed-based FOV
-    float speedFactor = (state->game.speed - ER_BASE_SPEED) / (ER_MAX_SPEED - ER_BASE_SPEED);
+    float speedFactor = 0.0f;
+    float speedRange = ER_MAX_SPEED - ER_BASE_SPEED;
+    if (speedRange > 0.0f) {
+        speedFactor = (state->game.speed - ER_BASE_SPEED) / speedRange;
+    }
+    speedFactor = ErClamp(speedFactor, 0.0f, 1.0f);
+
     vis->fovTarget = 60.0f + 15.0f * ErSmoothStep(0.0f, 1.0f, speedFactor);
     vis->fovCurrent = ErLerp(vis->fovCurrent, vis->fovTarget, dt * 3.0f);
 
-    // Emissive pulse effect
     vis->emissivePulse = sinf(state->game.timeElapsed * 2.0f) * 0.2f + 1.0f;
 
-    // Update emissive multiplier based on speed
     float emissiveBoost = 1.0f + speedFactor * 0.5f;
     g_light_system.emissive_multiplier = 1.5f * emissiveBoost * vis->emissivePulse;
     g_light_system.dirty = 1;
 
-    // Speed lines intensity
     vis->speedLinesIntensity = ErSmoothStep(0.3f, 0.8f, speedFactor);
+
+    if (rami) {
+        rami->camera.fov = vis->fovCurrent;
+    }
 }
 
 void VisualEffectsCleanup(struct EndlessRunnerState* state) {
-    // Materials are cleaned up by the Vulkan system
+    if (!state) return;
+
+    struct VisualState* vis = &state->visuals;
+
+    if (vis->floorMeshId >= 0) {
+        DestroyMesh(vis->floorMeshId);
+        vis->floorMeshId = -1;
+    }
+
+    for (int i = 0; i < OBSTACLE_COUNT; i++) {
+        if (vis->obstacleMeshIds[i] >= 0) {
+            DestroyMesh(vis->obstacleMeshIds[i]);
+            vis->obstacleMeshIds[i] = -1;
+        }
+    }
+
+    if (vis->playerMeshId >= 0) {
+        DestroyMesh(vis->playerMeshId);
+        vis->playerMeshId = -1;
+    }
+
+    if (vis->edgeMeshId >= 0) {
+        DestroyMesh(vis->edgeMeshId);
+        vis->edgeMeshId = -1;
+    }
+
+    if (vis->floorMaterialId >= 0) {
+        DestroyMaterial(vis->floorMaterialId);
+        vis->floorMaterialId = -1;
+    }
+
+    for (int i = 0; i < OBSTACLE_COUNT; i++) {
+        if (vis->obstacleMaterialIds[i] >= 0) {
+            DestroyMaterial(vis->obstacleMaterialIds[i]);
+            vis->obstacleMaterialIds[i] = -1;
+        }
+    }
+
+    if (vis->playerMaterialId >= 0) {
+        DestroyMaterial(vis->playerMaterialId);
+        vis->playerMaterialId = -1;
+    }
+
+    if (vis->edgeMaterialId >= 0) {
+        DestroyMaterial(vis->edgeMaterialId);
+        vis->edgeMaterialId = -1;
+    }
+
+    ResetEnvironmentPrefiltered();
 }
 ```
+
+Note: instanced rendering batches by mesh index, so the visual system creates cube meshes per material and stores mesh IDs in `VisualState`.
 
 ### Step 4.2: Configure IBL Environment
 

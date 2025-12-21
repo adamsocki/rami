@@ -82,6 +82,10 @@ set(CARTRIDGE_SOURCES
 # Endless Runner sources
 set(ENDLESS_RUNNER_SOURCES
     src/cartridges/endless_runner_cartridge.cpp
+    src/endless_runner/obstacle_system.cpp
+    src/endless_runner/game_state.cpp
+    src/endless_runner/collision_handler.cpp
+    src/endless_runner/visual_effects.cpp
     src/endless_runner/player_system.cpp
     src/endless_runner/track_system.cpp
 )

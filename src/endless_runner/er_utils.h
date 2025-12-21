@@ -33,4 +33,30 @@ static inline float ErLaneX(int lane) {
     return (float)(lane - 1) * ER_LANE_WIDTH;
 }
 
+static inline void ErGetObstacleDimensions(int type, float* width, float* height, float* depth) {
+    float w = 0.8f;
+    float h = 0.8f;
+    float d = 0.8f;
+
+    switch (type) {
+        case OBSTACLE_LOW_BLOCK:
+            h = 0.6f;
+            break;
+        case OBSTACLE_HIGH_BLOCK:
+            h = 1.4f;
+            break;
+        case OBSTACLE_FULL_BLOCK:
+            w = 1.0f;
+            h = 1.0f;
+            d = 1.0f;
+            break;
+        default:
+            break;
+    }
+
+    if (width) *width = w;
+    if (height) *height = h;
+    if (depth) *depth = d;
+}
+
 #endif // ER_UTILS_H
