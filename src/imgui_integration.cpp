@@ -9,12 +9,81 @@
 
 // ImGui descriptor pool (separate from main descriptor pool)
 static VkDescriptorPool g_imgui_descriptor_pool = VK_NULL_HANDLE;
+static int gUseLightTheme = 0;
+static const char* gEditorLayoutPath = "imgui_editor_layout.ini";
 
 // Check Vulkan result helper for ImGui
 static void check_vk_result(VkResult err) {
     if (err != VK_SUCCESS) {
         LOG_ERROR("[ImGui] Vulkan error: %d\n", err);
     }
+}
+
+static void ApplyEditorTheme(int useLightTheme) {
+    if (useLightTheme) {
+        ImGui::StyleColorsLight();
+    } else {
+        ImGui::StyleColorsDark();
+    }
+
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImVec4* colors = style.Colors;
+
+    if (useLightTheme) {
+        colors[ImGuiCol_WindowBg] = ImVec4(0.94f, 0.94f, 0.95f, 1.00f);
+        colors[ImGuiCol_ChildBg] = ImVec4(0.97f, 0.97f, 0.98f, 1.00f);
+        colors[ImGuiCol_Header] = ImVec4(0.20f, 0.45f, 0.85f, 0.25f);
+        colors[ImGuiCol_HeaderHovered] = ImVec4(0.20f, 0.45f, 0.85f, 0.45f);
+        colors[ImGuiCol_HeaderActive] = ImVec4(0.20f, 0.45f, 0.85f, 0.65f);
+        colors[ImGuiCol_Tab] = ImVec4(0.86f, 0.88f, 0.92f, 1.00f);
+        colors[ImGuiCol_TabHovered] = ImVec4(0.20f, 0.45f, 0.85f, 0.50f);
+        colors[ImGuiCol_TabActive] = ImVec4(0.20f, 0.45f, 0.85f, 0.85f);
+        colors[ImGuiCol_TabUnfocused] = ImVec4(0.88f, 0.90f, 0.93f, 1.00f);
+        colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.78f, 0.82f, 0.90f, 1.00f);
+        colors[ImGuiCol_DockingPreview] = ImVec4(0.20f, 0.45f, 0.85f, 0.70f);
+        colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.88f, 0.88f, 0.90f, 1.00f);
+        colors[ImGuiCol_TitleBg] = ImVec4(0.84f, 0.86f, 0.90f, 1.00f);
+        colors[ImGuiCol_TitleBgActive] = ImVec4(0.76f, 0.80f, 0.88f, 1.00f);
+        colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.84f, 0.86f, 0.90f, 0.75f);
+    } else {
+        // Dark theme with blue accents
+        colors[ImGuiCol_WindowBg] = ImVec4(0.12f, 0.12f, 0.13f, 1.00f);
+        colors[ImGuiCol_ChildBg] = ImVec4(0.15f, 0.15f, 0.16f, 1.00f);
+        colors[ImGuiCol_Header] = ImVec4(0.26f, 0.59f, 0.98f, 0.31f);
+        colors[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
+        colors[ImGuiCol_HeaderActive] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
+        colors[ImGuiCol_Tab] = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
+        colors[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
+        colors[ImGuiCol_TabActive] = ImVec4(0.24f, 0.46f, 0.85f, 1.00f);
+        colors[ImGuiCol_TabUnfocused] = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
+        colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.20f, 0.37f, 0.70f, 1.00f);
+        colors[ImGuiCol_DockingPreview] = ImVec4(0.26f, 0.59f, 0.98f, 0.70f);
+        colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
+        colors[ImGuiCol_TitleBg] = ImVec4(0.10f, 0.10f, 0.11f, 1.00f);
+        colors[ImGuiCol_TitleBgActive] = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
+        colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.10f, 0.10f, 0.11f, 0.75f);
+    }
+
+    // Improved spacing and rounding
+    style.WindowPadding = ImVec2(8.0f, 8.0f);
+    style.FramePadding = ImVec2(5.0f, 3.0f);
+    style.ItemSpacing = ImVec2(8.0f, 4.0f);
+    style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
+    style.IndentSpacing = 20.0f;
+    style.ScrollbarSize = 14.0f;
+    style.WindowRounding = 4.0f;
+    style.ChildRounding = 4.0f;
+    style.FrameRounding = 3.0f;
+    style.PopupRounding = 4.0f;
+    style.ScrollbarRounding = 9.0f;
+    style.GrabRounding = 3.0f;
+    style.TabRounding = 4.0f;
+    style.WindowBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.PopupBorderSize = 1.0f;
+    style.TabBorderSize = 0.0f;
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+    style.ColorButtonPosition = ImGuiDir_Right;
 }
 
 int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
@@ -24,10 +93,14 @@ int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = gEditorLayoutPath;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     // Setup Dear ImGui style
-    ImGui::StyleColorsDark();
+    ApplyEditorTheme(gUseLightTheme);
+    io.ConfigDockingWithShift = 0;
+    io.ConfigWindowsMoveFromTitleBarOnly = 1;
 
     // Create descriptor pool for ImGui
     VkDescriptorPoolSize pool_sizes[] = {
@@ -94,6 +167,27 @@ int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
 
     LOG_SYSTEM("[ImGui] Initialization complete\n");
     return 1;
+}
+
+void ToggleEditorTheme(void) {
+    gUseLightTheme = !gUseLightTheme;
+    ApplyEditorTheme(gUseLightTheme);
+}
+
+int IsLightThemeActive(void) {
+    return gUseLightTheme;
+}
+
+void SaveEditorLayout(void) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.IniFilename || io.IniFilename[0] == '\0') return;
+    ImGui::SaveIniSettingsToDisk(io.IniFilename);
+}
+
+void LoadEditorLayout(void) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.IniFilename || io.IniFilename[0] == '\0') return;
+    ImGui::LoadIniSettingsFromDisk(io.IniFilename);
 }
 
 void CleanupImGui(void) {

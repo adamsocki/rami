@@ -9,7 +9,7 @@ Goals
 
 Overview
 --------
-- Source: HDR equirectangular image (e.g., assets/env/<name>/source.hdr).
+- Source: HDR equirectangular image (e.g., assets/skyboxes/<name>/source.hdr).
 - Offline tool: Filament `cmgen` generates IBL outputs.
 - Outputs (KTX2):
   - prefiltered specular cubemap (mip chain for roughness)
@@ -21,7 +21,7 @@ Overview
 
 Proposed Asset Layout
 ---------------------
-assets/env/<name>/
+assets/skyboxes/<name>/
   source.hdr
   prefiltered.ktx2
   irradiance.ktx2

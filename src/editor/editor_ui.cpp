@@ -6,12 +6,139 @@
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../vulkan.h"
+#include "../imgui_integration.h"
 #include "../platform/file_dialog.h"
 #include "../project/project_manager.h"
 #include "../../external/imgui/imgui.h"
+#include "../../external/imgui/imgui_internal.h"
 #include <string.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <dirent.h>
+
+static int DirectoryExists(const char* path) {
+    if (!path || path[0] == '\0') return 0;
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return S_ISDIR(st.st_mode) ? 1 : 0;
+}
+
+static int FileExists(const char* path) {
+    if (!path || path[0] == '\0') return 0;
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return S_ISREG(st.st_mode) ? 1 : 0;
+}
+
+static int HasLoadedProject(const struct ProjectData* project);
+static int BuildProjectChildPath(const struct ProjectData* project, const char* relative_path,
+                                 char* out_path, size_t out_size);
+
+static int StringEndsWith(const char* text, const char* suffix) {
+    size_t text_len = 0;
+    size_t suffix_len = 0;
+
+    if (!text || !suffix) return 0;
+    text_len = strlen(text);
+    suffix_len = strlen(suffix);
+    if (suffix_len > text_len) return 0;
+    return strcmp(text + text_len - suffix_len, suffix) == 0;
+}
+
+static int DirectoryHasSkyboxFiles(const char* path) {
+    DIR* dir = NULL;
+    struct dirent* entry = NULL;
+
+    if (!path || path[0] == '\0') return 0;
+    dir = opendir(path);
+    if (!dir) return 0;
+
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_name[0] == '.') continue;
+
+        char file_path[PROJECT_FULL_PATH_LEN];
+        struct stat st;
+        snprintf(file_path, sizeof(file_path), "%s/%s", path, entry->d_name);
+        if (stat(file_path, &st) != 0) continue;
+        if (!S_ISREG(st.st_mode)) continue;
+        if (StringEndsWith(entry->d_name, ".ktx") || StringEndsWith(entry->d_name, ".ktx2") ||
+            StringEndsWith(entry->d_name, ".hdr")) {
+            closedir(dir);
+            return 1;
+        }
+    }
+
+    closedir(dir);
+    return 0;
+}
+
+static int GetSkyboxBasePath(const struct ProjectData* project, char* out_path, size_t out_size) {
+    int result = PROJECT_ERR_INVALID;
+
+    if (!out_path || out_size == 0) return 0;
+    out_path[0] = '\0';
+
+    if (HasLoadedProject(project)) {
+        result = BuildProjectChildPath(project, "assets/skyboxes", out_path, out_size);
+        if (result == PROJECT_OK && DirectoryExists(out_path)) return 1;
+    }
+
+    if (DirectoryExists("assets/skyboxes")) {
+        snprintf(out_path, out_size, "assets/skyboxes");
+        return 1;
+    }
+    if (DirectoryExists("../assets/skyboxes")) {
+        snprintf(out_path, out_size, "../assets/skyboxes");
+        return 1;
+    }
+    if (DirectoryExists("../../assets/skyboxes")) {
+        snprintf(out_path, out_size, "../../assets/skyboxes");
+        return 1;
+    }
+
+    return 0;
+}
+
+static int CollectSkyboxDirectories(const char* base_path,
+                                    char paths[][PROJECT_FULL_PATH_LEN],
+                                    char labels[][128],
+                                    int max_paths) {
+    DIR* dir = NULL;
+    struct dirent* entry = NULL;
+    int count = 0;
+
+    if (!base_path || base_path[0] == '\0' || !paths || !labels || max_paths <= 0) return 0;
+
+    dir = opendir(base_path);
+    if (!dir) return 0;
+
+    while ((entry = readdir(dir)) != NULL && count < max_paths) {
+        if (entry->d_name[0] == '.') continue;
+
+        char dir_path[PROJECT_FULL_PATH_LEN];
+        struct stat st;
+        snprintf(dir_path, sizeof(dir_path), "%s/%s", base_path, entry->d_name);
+        if (stat(dir_path, &st) != 0) continue;
+        if (!S_ISDIR(st.st_mode)) continue;
+        if (!DirectoryHasSkyboxFiles(dir_path)) continue;
+
+        strncpy(paths[count], dir_path, PROJECT_FULL_PATH_LEN - 1);
+        paths[count][PROJECT_FULL_PATH_LEN - 1] = '\0';
+        strncpy(labels[count], entry->d_name, 127);
+        labels[count][127] = '\0';
+        count++;
+    }
+
+    closedir(dir);
+    return count;
+}
+
+static const char* GetFallbackAssetsPath(void) {
+    if (DirectoryExists("assets")) return "assets";
+    if (DirectoryExists("../assets")) return "../assets";
+    if (DirectoryExists("../../assets")) return "../../assets";
+    return "assets";
+}
 
 // Helper to warn about unsaved changes
 static int CheckUnsavedChanges(void) {
@@ -42,6 +169,23 @@ static const char* GetToolName(enum EditorTool tool) {
         case Tool_Scale: return "Scale (4)";
         default: return "Unknown";
     }
+}
+
+static void RenderSectionSeparator(void) {
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+}
+
+static int RenderColoredButton(const char* label, ImVec4 color) {
+    ImGui::PushStyleColor(ImGuiCol_Button, color);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+        ImVec4(color.x * 1.2f, color.y * 1.2f, color.z * 1.2f, color.w));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,
+        ImVec4(color.x * 0.8f, color.y * 0.8f, color.z * 0.8f, color.w));
+    int result = ImGui::Button(label);
+    ImGui::PopStyleColor(3);
+    return result;
 }
 
 // Helper to convert int* to bool* for ImGui
@@ -138,6 +282,9 @@ static void RefreshAssetsForProject(const struct ProjectData* project) {
     int result = BuildProjectChildPath(project, "assets", assets_path, sizeof(assets_path));
     if (result != PROJECT_OK) return;
     ScanAssetsDirectory(assets_path);
+    if (GetAssetCountByType(AssetType_Model) == 0) {
+        ScanAssetsDirectory(GetFallbackAssetsPath());
+    }
 }
 
 static int CreateProjectLevel(struct ProjectData* project) {
@@ -213,12 +360,66 @@ static void SyncIntState(void) {
     g_editor_state.show_debug_panel = s_show_debug_panel ? 1 : 0;
 }
 
+static void RenderEditorDockspace(void) {
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->WorkPos);
+    ImGui::SetNextWindowSize(viewport->WorkSize);
+    ImGui::SetNextWindowViewport(viewport->ID);
+
+    ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDocking;
+    window_flags |= ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse;
+    window_flags |= ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
+    window_flags |= ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
+    window_flags |= ImGuiWindowFlags_NoBackground;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+
+    ImGui::Begin("DockSpaceWindow", NULL, window_flags);
+    ImGui::PopStyleVar(3);
+
+    ImGuiDockNodeFlags dockspace_flags = ImGuiDockNodeFlags_PassthruCentralNode;
+    ImGuiID dockspace_id = ImGui::GetID("MainDockSpace");
+    ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dockspace_flags);
+
+    // First-time default layout
+    static int first_time = 1;
+    if (first_time) {
+        first_time = 0;
+        const char* ini_path = ImGui::GetIO().IniFilename;
+        if (!FileExists(ini_path)) {
+            ImGui::DockBuilderRemoveNode(dockspace_id);
+            ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace | dockspace_flags);
+            ImGui::DockBuilderSetNodeSize(dockspace_id, viewport->WorkSize);
+
+            ImGuiID dock_main_id = dockspace_id;
+            ImGuiID dock_left = ImGui::DockBuilderSplitNode(dock_main_id, ImGuiDir_Left, 0.20f, NULL, &dock_main_id);
+            ImGuiID dock_right = ImGui::DockBuilderSplitNode(dock_main_id, ImGuiDir_Right, 0.25f, NULL, &dock_main_id);
+            ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dock_main_id, ImGuiDir_Down, 0.30f, NULL, &dock_main_id);
+
+            ImGui::DockBuilderDockWindow("Toolbar", dock_left);
+            ImGui::DockBuilderDockWindow("Project Explorer", dock_left);
+            ImGui::DockBuilderDockWindow("Entities", dock_left);
+            ImGui::DockBuilderDockWindow("Properties", dock_right);
+            ImGui::DockBuilderDockWindow("Level Settings", dock_right);
+            ImGui::DockBuilderDockWindow("Asset Browser", dock_bottom);
+            ImGui::DockBuilderDockWindow("Debug Panel", dock_bottom);
+
+            ImGui::DockBuilderFinish(dockspace_id);
+        }
+    }
+
+    ImGui::End();
+}
+
 void RenderEditorUI(void) {
     if (!IsEditorActive()) return;
     
     SyncBoolState();
     
     RenderEditorMenuBar();
+    RenderEditorDockspace();
     RenderToolbar();
 
     if (s_show_project_explorer) {
@@ -404,6 +605,17 @@ void RenderEditorMenuBar(void) {
             ImGui::MenuItem("Asset Browser", NULL, &s_show_asset_browser);
             ImGui::Separator();
             ImGui::MenuItem("Debug Panel", "F3", &s_show_debug_panel);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Save Layout", "Ctrl+Shift+K")) {
+                SaveEditorLayout();
+            }
+            if (ImGui::MenuItem("Load Layout", "Ctrl+Shift+L")) {
+                LoadEditorLayout();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Toggle Light/Dark Theme", "Ctrl+T", IsLightThemeActive() != 0)) {
+                ToggleEditorTheme();
+            }
             ImGui::EndMenu();
         }
         
@@ -422,13 +634,7 @@ void RenderEditorMenuBar(void) {
 }
 
 void RenderToolbar(void) {
-    ImGui::SetNextWindowPos(ImVec2(10, 30));
-    ImGui::SetNextWindowSize(ImVec2(200, 0));
-    
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | 
-                             ImGuiWindowFlags_NoResize | 
-                             ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_AlwaysAutoResize;
+    ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize;
     
     if (ImGui::Begin("Toolbar", NULL, flags)) {
         // Tool buttons
@@ -464,9 +670,6 @@ void RenderToolbar(void) {
 }
 
 void RenderProjectExplorer(void) {
-    ImGui::SetNextWindowPos(ImVec2(220, 30), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(260, 300), ImGuiCond_FirstUseEver);
-
     if (ImGui::Begin("Project Explorer", &s_show_project_explorer)) {
         struct ProjectData* project = g_editor_state.project;
         if (!HasLoadedProject(project)) {
@@ -507,8 +710,8 @@ void RenderProjectExplorer(void) {
             ImGui::TreePop();
         }
 
-        ImGui::Separator();
-        if (ImGui::Button("New Level")) {
+        RenderSectionSeparator();
+        if (RenderColoredButton("New Level", ImVec4(0.2f, 0.7f, 0.3f, 1.0f))) {
             if (CheckUnsavedChanges()) {
                 int result = CreateProjectLevel(project);
                 if (result != PROJECT_OK) {
@@ -521,9 +724,6 @@ void RenderProjectExplorer(void) {
 }
 
 void RenderEntityListPanel(void) {
-    ImGui::SetNextWindowPos(ImVec2(10, 150), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(250, 400), ImGuiCond_FirstUseEver);
-    
     if (ImGui::Begin("Entities", &s_show_entity_list)) {
         if (!g_editor_state.level) {
             ImGui::Text("No level loaded");
@@ -605,9 +805,6 @@ void RenderEntityListPanel(void) {
 }
 
 void RenderPropertyPanel(void) {
-    ImGui::SetNextWindowPos(ImVec2(800, 30), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(300, 500), ImGuiCond_FirstUseEver);
-    
     if (ImGui::Begin("Properties", &s_show_property_panel)) {
         if (!g_editor_state.level) {
             ImGui::Text("No level loaded");
@@ -651,10 +848,9 @@ void RenderPropertyPanel(void) {
         ImGui::Checkbox("Active", (bool*)&entity->active);
         ImGui::Checkbox("Persistent", (bool*)&entity->persistent);
         
-        ImGui::Separator();
-        
         // Transform component
         if (entity->component_mask & Component_Transform) {
+            RenderSectionSeparator();
             struct TransformComponent* transform = GetLETransform(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -673,6 +869,7 @@ void RenderPropertyPanel(void) {
         
         // Render component
         if (entity->component_mask & Component_Render) {
+            RenderSectionSeparator();
             struct LERenderComponent* render = GetLERender(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -687,6 +884,18 @@ void RenderPropertyPanel(void) {
                 
                 // Build list of available models
                 int model_count = GetAssetCountByType(AssetType_Model);
+                if (model_count == 0) {
+                    ImGui::TextDisabled("No model assets found.");
+                    ImGui::SameLine();
+                    if (ImGui::Button("Refresh Models")) {
+                        if (g_editor_state.project && HasLoadedProject(g_editor_state.project)) {
+                            RefreshAssetsForProject(g_editor_state.project);
+                        } else {
+                            RefreshAssets();
+                        }
+                        model_count = GetAssetCountByType(AssetType_Model);
+                    }
+                }
                 
                 // Find current model index
                 int current_model = -1;
@@ -774,6 +983,7 @@ void RenderPropertyPanel(void) {
         
         // Collider component
         if (entity->component_mask & Component_Collider) {
+            RenderSectionSeparator();
             struct ColliderComponent* collider = GetLECollider(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -812,6 +1022,7 @@ void RenderPropertyPanel(void) {
         
         // Camera component
         if (entity->component_mask & Component_Camera) {
+            RenderSectionSeparator();
             struct CameraComponent* camera = GetLECamera(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -839,6 +1050,7 @@ void RenderPropertyPanel(void) {
 
         // Light component
         if (entity->component_mask & Component_Light) {
+            RenderSectionSeparator();
             struct LightComponent* light = GetLELight(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -893,6 +1105,7 @@ void RenderPropertyPanel(void) {
 
         // Script component
         if (entity->component_mask & Component_Script) {
+            RenderSectionSeparator();
             struct ScriptComponent* script = GetLEScript(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -1046,6 +1259,7 @@ void RenderPropertyPanel(void) {
         
         // SpawnPoint component
         if (entity->component_mask & Component_SpawnPoint) {
+            RenderSectionSeparator();
             struct SpawnPointComponent* spawn = GetLESpawnPoint(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -1082,6 +1296,7 @@ void RenderPropertyPanel(void) {
         
         // Transition component
         if (entity->component_mask & Component_Transition) {
+            RenderSectionSeparator();
             struct TransitionComponent* transition = GetLETransition(
                 &g_editor_state.level->entity_table,
                 &g_editor_state.level->components,
@@ -1180,8 +1395,7 @@ void RenderPropertyPanel(void) {
             }
         }
         
-        ImGui::Separator();
-        
+        RenderSectionSeparator();
         // Add component button
         if (ImGui::Button("Add Component...")) {
             ImGui::OpenPopup("AddComponentPopup");
@@ -1259,9 +1473,6 @@ void RenderPropertyPanel(void) {
 void RenderLevelSettingsPanel(void) {
     if (!g_editor_state.level) return;
     
-    ImGui::SetNextWindowPos(ImVec2(400, 100), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(300, 300), ImGuiCond_FirstUseEver);
-    
     if (ImGui::Begin("Level Settings", &s_show_level_settings)) {
         // Level name
         char name_buf[LEVEL_NAME_LEN];
@@ -1284,12 +1495,59 @@ void RenderLevelSettingsPanel(void) {
             SetLevelMode(g_editor_state.level, (enum LevelMode)current_mode);
         }
         
-        ImGui::Separator();
+        RenderSectionSeparator();
         
         // Background
         ImGui::Text("Background:");
         bool bg_changed = false;
         bg_changed |= ImGui::ColorEdit3("Color", g_editor_state.level->components.background.color);
+
+        char skybox_base[PROJECT_FULL_PATH_LEN];
+        char skybox_paths[32][PROJECT_FULL_PATH_LEN];
+        char skybox_labels[32][128];
+        int skybox_count = 0;
+        const char* current_skybox_label = "(None)";
+        char current_name[128];
+
+        current_name[0] = '\0';
+        if (g_editor_state.level->components.background.skybox_path[0] != '\0') {
+            GetPathBasename(g_editor_state.level->components.background.skybox_path,
+                            current_name, sizeof(current_name));
+            if (current_name[0] != '\0') {
+                current_skybox_label = current_name;
+            } else {
+                current_skybox_label = "Custom";
+            }
+        }
+
+        if (GetSkyboxBasePath(g_editor_state.project, skybox_base, sizeof(skybox_base))) {
+            skybox_count = CollectSkyboxDirectories(skybox_base, skybox_paths, skybox_labels, 32);
+        }
+
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("Skybox Preset", current_skybox_label)) {
+            if (ImGui::Selectable("(None)", g_editor_state.level->components.background.skybox_path[0] == '\0')) {
+                g_editor_state.level->components.background.skybox_path[0] = '\0';
+                g_editor_state.level->components.background.use_skybox = 0;
+                bg_changed = true;
+            }
+            for (int i = 0; i < skybox_count; i++) {
+                int is_selected = strcmp(g_editor_state.level->components.background.skybox_path, skybox_paths[i]) == 0;
+                if (ImGui::Selectable(skybox_labels[i], is_selected)) {
+                    strncpy(g_editor_state.level->components.background.skybox_path, skybox_paths[i], 255);
+                    g_editor_state.level->components.background.skybox_path[255] = '\0';
+                    g_editor_state.level->components.background.use_skybox = 1;
+                    bg_changed = true;
+                }
+                if (is_selected) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (skybox_count == 0) {
+            ImGui::TextDisabled("No skybox folders found in %s", skybox_base[0] ? skybox_base : "assets/skyboxes");
+        }
         
         char skybox_buf[256];
         strncpy(skybox_buf, g_editor_state.level->components.background.skybox_path, 256);
@@ -1311,7 +1569,7 @@ void RenderLevelSettingsPanel(void) {
         
         if (bg_changed) MarkLevelDirty();
         
-        ImGui::Separator();
+        RenderSectionSeparator();
         
         // Gravity
         ImGui::Text("Gravity:");
@@ -1321,7 +1579,7 @@ void RenderLevelSettingsPanel(void) {
         
         if (grav_changed) MarkLevelDirty();
         
-        ImGui::Separator();
+        RenderSectionSeparator();
         
         // Statistics
         ImGui::Text("Statistics:");
@@ -1335,9 +1593,6 @@ void RenderLevelSettingsPanel(void) {
 }
 
 void RenderDebugPanel(void) {
-    ImGui::SetNextWindowPos(ImVec2(10, 350), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(350, 500), ImGuiCond_FirstUseEver);
-
     if (ImGui::Begin("Debug Panel", &s_show_debug_panel)) {
         // Camera section
         if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {

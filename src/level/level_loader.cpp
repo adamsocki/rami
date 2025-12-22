@@ -216,6 +216,25 @@ static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp) {
     }
 }
 
+static void ParseBackgroundComponent(cJSON* json, struct BackgroundComponent* comp) {
+    if (!json || !comp) return;
+
+    cJSON* color = cJSON_GetObjectItem(json, "color");
+    cJSON* skybox = cJSON_GetObjectItem(json, "skybox");
+    cJSON* use_skybox = cJSON_GetObjectItem(json, "use_skybox");
+
+    if (color) ParseVec3(color, comp->color);
+    if (skybox && cJSON_IsString(skybox)) {
+        strncpy(comp->skybox_path, skybox->valuestring, sizeof(comp->skybox_path) - 1);
+        comp->skybox_path[sizeof(comp->skybox_path) - 1] = '\0';
+    }
+    if (use_skybox && cJSON_IsBool(use_skybox)) {
+        comp->use_skybox = cJSON_IsTrue(use_skybox);
+    } else if (comp->skybox_path[0] != '\0') {
+        comp->use_skybox = 1;
+    }
+}
+
 // Parse entity from JSON
 static void ParseEntity(struct LevelData* level, cJSON* json) {
     if (!level || !json) return;
@@ -346,6 +365,11 @@ int LoadLevel(struct LevelData* level, const char* path) {
         } else {
             level->mode = LevelMode_3D;
         }
+    }
+
+    cJSON* background = cJSON_GetObjectItem(root, "background");
+    if (background && cJSON_IsObject(background)) {
+        ParseBackgroundComponent(background, &level->components.background);
     }
     
     // Parse entities

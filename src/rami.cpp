@@ -6,6 +6,8 @@
 #include "cartridges/template_cartridge.h"
 #include "cartridges/cube_garden_cartridge.h"
 #include "cartridges/level_editor_cartridge.h"
+#include "editor/editor_state.h"
+#include "platform/file_dialog.h"
 
 struct Rami* rami = NULL;
 
@@ -159,7 +161,20 @@ void RamiUpdate() {
         LOG_INPUT("Right mouse button released at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
     }
 
-    rami->shouldClose = glfwWindowShouldClose(rami->window);
+    if (glfwWindowShouldClose(rami->window)) {
+        if (IsEditorActive() && g_editor_state.unsaved_changes) {
+            if (!ShowConfirmDialog("Unsaved Changes", "You have unsaved changes. Exit without saving?")) {
+                glfwSetWindowShouldClose(rami->window, GLFW_FALSE);
+                rami->shouldClose = 0;
+            } else {
+                rami->shouldClose = 1;
+            }
+        } else {
+            rami->shouldClose = 1;
+        }
+    } else {
+        rami->shouldClose = 0;
+    }
 
     // Begin ImGui frame
     if (rami->imguiInitialized) {

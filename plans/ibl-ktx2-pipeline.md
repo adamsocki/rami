@@ -48,7 +48,7 @@ Current IBL uses a prefiltered cubemap loaded from a directory of faces (prefilt
 
 #### Step 2.2: Add environment validation script
 
-**What:** Create tools/validate_ibl_env.sh to check required files exist in assets/env/<name>.
+**What:** Create tools/validate_ibl_env.sh to check required files exist in assets/skyboxes/<name>.
 
 **Where:** tools/validate_ibl_env.sh
 

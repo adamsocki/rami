@@ -108,6 +108,21 @@ static cJSON* SerializeRender(struct LERenderComponent* comp) {
     return json;
 }
 
+static cJSON* SerializeBackground(struct BackgroundComponent* comp) {
+    if (!comp) return NULL;
+
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddItemToObject(json, "color", CreateVec3(comp->color[0], comp->color[1], comp->color[2]));
+    if (comp->skybox_path[0] != '\0') {
+        cJSON_AddStringToObject(json, "skybox", comp->skybox_path);
+    }
+    if (comp->use_skybox) {
+        cJSON_AddBoolToObject(json, "use_skybox", 1);
+    }
+
+    return json;
+}
+
 // Serialize collider component
 static cJSON* SerializeCollider(struct ColliderComponent* comp) {
     if (!comp) return NULL;
@@ -289,6 +304,8 @@ int SaveLevel(struct LevelData* level, const char* path) {
     cJSON_AddStringToObject(root, "id", level->id);
     cJSON_AddNumberToObject(root, "version", level->version);
     cJSON_AddStringToObject(root, "mode", level->mode == LevelMode_2D ? "2D" : "3D");
+
+    cJSON_AddItemToObject(root, "background", SerializeBackground(&level->components.background));
     
     // Create entities array
     cJSON* entities = cJSON_CreateArray();

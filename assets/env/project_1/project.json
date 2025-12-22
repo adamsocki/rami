@@ -7,6 +7,9 @@
 		}, {
 			"name":	"Level 2",
 			"path":	"levels/level2.json"
+		}, {
+			"name":	"Level 3",
+			"path":	"levels/level3.json"
 		}],
-	"active_level":	1
+	"active_level":	2
 }
