@@ -3187,14 +3187,15 @@ static void collect_le_entity_instance(struct LEEntity* entity, struct LEEntityH
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     struct LERenderComponent* render = GetLERender(&level->entity_table, &level->components, handle);
     if (!transform || !render) return;
-    if (!render->visible) return;
+    if (!render->header.enabled || !render->visible) return;
 
     mat4 entity_model;
     Mat4Identity(entity_model);
     Mat4Translate(entity_model, transform->position[0], transform->position[1], transform->position[2]);
-    Mat4RotateX(entity_model, transform->rotation[0]);
-    Mat4RotateY(entity_model, transform->rotation[1]);
+    // Apply Euler rotations around world axes (Z, Y, X order).
     Mat4RotateZ(entity_model, transform->rotation[2]);
+    Mat4RotateY(entity_model, transform->rotation[1]);
+    Mat4RotateX(entity_model, transform->rotation[0]);
     Mat4Scale(entity_model, transform->scale[0], transform->scale[1], transform->scale[2]);
 
     if (render->model_path[0] != '\0') {
@@ -3413,6 +3414,9 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
         }
         if (g_debug_render.show_light_gizmos && g_editor_state.level) {
             add_light_debug_gizmos(g_editor_state.level);
+        }
+        if (g_editor_state.level) {
+            AddAllEntityOriginMarkers(g_editor_state.level, g_editor_state.selected, 0.5f);
         }
         // Render level camera frustum when using editor camera
         if (g_debug_render.show_camera_frustum && g_camera_system.use_editor_camera) {

@@ -6,6 +6,7 @@
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../vulkan.h"
+#include "../math_util.h"
 #include "../imgui_integration.h"
 #include "../platform/file_dialog.h"
 #include "../project/project_manager.h"
@@ -13,6 +14,7 @@
 #include "../../external/imgui/imgui_internal.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 #include <sys/stat.h>
 #include <dirent.h>
 
@@ -33,6 +35,59 @@ static int FileExists(const char* path) {
 static int HasLoadedProject(const struct ProjectData* project);
 static int BuildProjectChildPath(const struct ProjectData* project, const char* relative_path,
                                  char* out_path, size_t out_size);
+
+static void BuildRotationMatrixZYX(const float* rotation, mat4 out) {
+    if (!rotation) return;
+    Mat4Identity(out);
+    Mat4RotateZ(out, rotation[2]);
+    Mat4RotateY(out, rotation[1]);
+    Mat4RotateX(out, rotation[0]);
+}
+
+static void ExtractEulerZYX(const mat4 m, float* rotation_out) {
+    if (!rotation_out) return;
+
+    float r00 = m[0];
+    float r10 = m[1];
+    float r20 = m[2];
+    float r21 = m[6];
+    float r22 = m[10];
+    float r01 = m[4];
+    float r11 = m[5];
+
+    float sy = -r20;
+    if (sy > 1.0f) sy = 1.0f;
+    if (sy < -1.0f) sy = -1.0f;
+
+    float yaw = asinf(sy);
+    float cos_y = cosf(yaw);
+    float pitch = 0.0f;
+    float roll = 0.0f;
+
+    if (fabsf(cos_y) > 0.0001f) {
+        pitch = atan2f(r21, r22);
+        roll = atan2f(r10, r00);
+    } else {
+        roll = atan2f(-r01, r11);
+    }
+
+    rotation_out[0] = pitch;
+    rotation_out[1] = yaw;
+    rotation_out[2] = roll;
+}
+
+static void ApplyWorldRotationDelta(struct TransformComponent* transform, const float* delta_radians) {
+    if (!transform || !delta_radians) return;
+
+    mat4 current;
+    mat4 delta;
+    mat4 result;
+
+    BuildRotationMatrixZYX(transform->rotation, current);
+    BuildRotationMatrixZYX(delta_radians, delta);
+    Mat4Multiply(delta, current, result);
+    ExtractEulerZYX(result, transform->rotation);
+}
 
 static int StringEndsWith(const char* text, const char* suffix) {
     size_t text_len = 0;
@@ -186,6 +241,43 @@ static int RenderColoredButton(const char* label, ImVec4 color) {
     int result = ImGui::Button(label);
     ImGui::PopStyleColor(3);
     return result;
+}
+
+static bool RenderComponentHeader(const char* label, int* enabled, enum ComponentType type, struct LEEntityHandle handle) {
+    ImGui::PushID(label);
+    
+    float avail_width = ImGui::GetContentRegionAvail().x;
+    float kebab_width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x;
+    
+    // Checkbox for enabled state
+    bool is_enabled = (*enabled != 0);
+    if (ImGui::Checkbox("##enabled", &is_enabled)) {
+        *enabled = is_enabled ? 1 : 0;
+        MarkLevelDirty();
+    }
+    
+    ImGui::SameLine();
+    
+    // Collapsing header with adjusted width to leave room for kebab
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap;
+    bool open = ImGui::CollapsingHeader(label, flags);
+    
+    // Kebab menu button
+    ImGui::SameLine(avail_width - kebab_width + ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::Button("...##kebab", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()))) {
+        ImGui::OpenPopup("ComponentContext");
+    }
+    
+    if (ImGui::BeginPopup("ComponentContext")) {
+        if (ImGui::MenuItem("Delete")) {
+            EditorRemoveComponent(handle, type);
+            MarkLevelDirty();
+        }
+        ImGui::EndPopup();
+    }
+    
+    ImGui::PopID();
+    return open;
 }
 
 // Helper to convert int* to bool* for ImGui
@@ -857,11 +949,73 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (transform && ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (transform && RenderComponentHeader("Transform", &transform->header.enabled, Component_Transform, g_editor_state.selected)) {
                 bool changed = false;
-                changed |= ImGui::DragFloat3("Position", transform->position, 0.1f);
-                changed |= ImGui::DragFloat3("Rotation", transform->rotation, 0.01f);
-                changed |= ImGui::DragFloat3("Scale", transform->scale, 0.1f, 0.01f, 100.0f);
+                const float RAD_TO_DEG = 57.2957795f;
+                const float DEG_TO_RAD = 0.0174532925f;
+                float local_deg[3] = {
+                    transform->rotation[0] * RAD_TO_DEG,
+                    transform->rotation[1] * RAD_TO_DEG,
+                    transform->rotation[2] * RAD_TO_DEG
+                };
+
+                static struct LEEntityHandle last_rotation_entity = {0};
+                static float world_deg_cache[3] = {0.0f, 0.0f, 0.0f};
+
+                if (last_rotation_entity.id != g_editor_state.selected.id ||
+                    last_rotation_entity.generation != g_editor_state.selected.generation) {
+                    world_deg_cache[0] = local_deg[0];
+                    world_deg_cache[1] = local_deg[1];
+                    world_deg_cache[2] = local_deg[2];
+                    last_rotation_entity = g_editor_state.selected;
+                }
+
+                ImGui::Text("Local");
+                changed |= ImGui::DragFloat3("Local Position", transform->position, 0.1f);
+
+                float prev_local_deg[3] = {local_deg[0], local_deg[1], local_deg[2]};
+                bool local_rot_changed = ImGui::DragFloat3("Local Rotation (deg)", local_deg, 1.0f);
+                if (local_rot_changed) {
+                    transform->rotation[0] = local_deg[0] * DEG_TO_RAD;
+                    transform->rotation[1] = local_deg[1] * DEG_TO_RAD;
+                    transform->rotation[2] = local_deg[2] * DEG_TO_RAD;
+                    world_deg_cache[0] = local_deg[0];
+                    world_deg_cache[1] = local_deg[1];
+                    world_deg_cache[2] = local_deg[2];
+                } else if (!ImGui::IsItemActive()) {
+                    world_deg_cache[0] = prev_local_deg[0];
+                    world_deg_cache[1] = prev_local_deg[1];
+                    world_deg_cache[2] = prev_local_deg[2];
+                }
+                changed |= local_rot_changed;
+
+                changed |= ImGui::DragFloat3("Local Scale", transform->scale, 0.1f, 0.01f, 100.0f);
+
+                ImGui::Separator();
+                ImGui::Text("World");
+
+                changed |= ImGui::DragFloat3("World Position", transform->position, 0.1f);
+
+                float prev_world_deg[3] = {world_deg_cache[0], world_deg_cache[1], world_deg_cache[2]};
+                bool world_rot_changed = ImGui::DragFloat3("World Rotation (deg)", world_deg_cache, 1.0f);
+                if (world_rot_changed) {
+                    float delta_rad[3] = {
+                        (world_deg_cache[0] - prev_world_deg[0]) * DEG_TO_RAD,
+                        (world_deg_cache[1] - prev_world_deg[1]) * DEG_TO_RAD,
+                        (world_deg_cache[2] - prev_world_deg[2]) * DEG_TO_RAD
+                    };
+                    ApplyWorldRotationDelta(transform, delta_rad);
+                    world_deg_cache[0] = transform->rotation[0] * RAD_TO_DEG;
+                    world_deg_cache[1] = transform->rotation[1] * RAD_TO_DEG;
+                    world_deg_cache[2] = transform->rotation[2] * RAD_TO_DEG;
+                } else if (!ImGui::IsItemActive()) {
+                    world_deg_cache[0] = transform->rotation[0] * RAD_TO_DEG;
+                    world_deg_cache[1] = transform->rotation[1] * RAD_TO_DEG;
+                    world_deg_cache[2] = transform->rotation[2] * RAD_TO_DEG;
+                }
+                changed |= world_rot_changed;
+
+                changed |= ImGui::DragFloat3("World Scale", transform->scale, 0.1f, 0.01f, 100.0f);
                 
                 if (changed) MarkLevelDirty();
             }
@@ -876,7 +1030,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (render && ImGui::CollapsingHeader("Render", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (render && RenderComponentHeader("Render", &render->header.enabled, Component_Render, g_editor_state.selected)) {
                 bool changed = false;
                 
                 // Model dropdown - shows available models from asset browser
@@ -990,7 +1144,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (collider && ImGui::CollapsingHeader("Collider", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (collider && RenderComponentHeader("Collider", &collider->header.enabled, Component_Collider, g_editor_state.selected)) {
                 bool changed = false;
                 
                 const char* types[] = { "Box", "Sphere", "Capsule" };
@@ -1029,7 +1183,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (camera && ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (camera && RenderComponentHeader("Camera", &camera->header.enabled, Component_Camera, g_editor_state.selected)) {
                 bool changed = false;
                 
                 const char* modes[] = { "Free", "Orbital", "Follow", "Fixed" };
@@ -1057,7 +1211,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
 
-            if (light && ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (light && RenderComponentHeader("Light", &light->header.enabled, Component_Light, g_editor_state.selected)) {
                 bool changed = false;
 
                 const char* types[] = { "Directional", "Point", "Spot" };
@@ -1093,11 +1247,6 @@ void RenderPropertyPanel(void) {
                     }
                 }
 
-                bool enabled = light->enabled != 0;
-                if (ImGui::Checkbox("Enabled", &enabled)) {
-                    light->enabled = enabled ? 1 : 0;
-                    changed = true;
-                }
 
                 if (changed) MarkLevelDirty();
             }
@@ -1112,7 +1261,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (script && ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (script && RenderComponentHeader("Script", &script->header.enabled, Component_Script, g_editor_state.selected)) {
                 bool changed = false;
                 
                 // Script dropdown - shows registered scripts
@@ -1266,7 +1415,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (spawn && ImGui::CollapsingHeader("Spawn Point", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (spawn && RenderComponentHeader("Spawn Point", &spawn->header.enabled, Component_SpawnPoint, g_editor_state.selected)) {
                 bool changed = false;
                 
                 char spawn_tag_buf[32];
@@ -1303,7 +1452,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (transition && ImGui::CollapsingHeader("Transition", ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (transition && RenderComponentHeader("Transition", &transition->header.enabled, Component_Transition, g_editor_state.selected)) {
                 bool changed = false;
                 
                 // Target level dropdown - shows available level files
@@ -1680,8 +1829,10 @@ void RenderDebugPanel(void) {
                         if (transform) {
                             ImGui::Text("  Position: %.2f, %.2f, %.2f",
                                         transform->position[0], transform->position[1], transform->position[2]);
-                            ImGui::Text("  Rotation: %.2f, %.2f, %.2f",
-                                        transform->rotation[0], transform->rotation[1], transform->rotation[2]);
+                            ImGui::Text("  Rotation (deg): %.2f, %.2f, %.2f",
+                                        transform->rotation[0] * 57.2957795f,
+                                        transform->rotation[1] * 57.2957795f,
+                                        transform->rotation[2] * 57.2957795f);
                             ImGui::Text("  Scale: %.2f, %.2f, %.2f",
                                         transform->scale[0], transform->scale[1], transform->scale[2]);
                         }

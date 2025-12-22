@@ -1,0 +1,32 @@
+{
+	"name":	"Level 1",
+	"id":	"level1",
+	"version":	1,
+	"mode":	"3D",
+	"background":	{
+		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224]
+	},
+	"entities":	[{
+			"name":	"GameManager",
+			"tag":	"Manager",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 0]
+				}
+			}
+		}, {
+			"name":	"Player",
+			"tag":	"Player",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[-0.76080900430679321, 0, -2.5815043449401855]
+				},
+				"script":	{
+					"name":	"PlayerController",
+					"params":	[5, 10, 20]
+				}
+			}
+		}]
+}

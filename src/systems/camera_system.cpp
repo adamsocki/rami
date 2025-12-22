@@ -37,7 +37,7 @@ static void FindActiveCameraIter(struct LEEntity* entity, struct LEEntityHandle 
     if (search->found.id != 0) return;
 
     struct CameraComponent* camera = GetLECamera(&search->level->entity_table, &search->level->components, handle);
-    if (camera && camera->is_active) {
+    if (camera && camera->header.enabled && camera->is_active) {
         search->found = handle;
     }
 }
@@ -47,7 +47,10 @@ static void FindAnyCameraIter(struct LEEntity* entity, struct LEEntityHandle han
     struct ActiveCameraSearch* search = (struct ActiveCameraSearch*)user_data;
     if (!search || !search->level) return;
     if (search->found.id != 0) return;
-    search->found = handle;
+    struct CameraComponent* camera = GetLECamera(&search->level->entity_table, &search->level->components, handle);
+    if (camera && camera->header.enabled) {
+        search->found = handle;
+    }
 }
 
 static struct LEEntityHandle FindBestLevelCamera(struct LevelData* level) {

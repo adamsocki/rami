@@ -1,5 +1,6 @@
 #define GL_SILENCE_DEPRECATION
 #include "debug_render.h"
+#include "editor_state.h"
 #include "../vulkan.h"
 #include "../math_util.h"
 #include "../log.h"
@@ -406,6 +407,46 @@ void AddDebugAxes(const float* position, float length) {
     AddDebugLineRGB(x, y, z, x, y, z + length, 0.0f, 0.0f, 1.0f);
 }
 
+void AddDebugAxesRotated(const float* position, const float* euler_radians, float length) {
+    mat4 rot_matrix;
+    Mat4Identity(rot_matrix);
+    Mat4RotateZ(rot_matrix, euler_radians[2]);
+    Mat4RotateY(rot_matrix, euler_radians[1]);
+    Mat4RotateX(rot_matrix, euler_radians[0]);
+
+    float x_axis[3] = {length, 0.0f, 0.0f};
+    float y_axis[3] = {0.0f, length, 0.0f};
+    float z_axis[3] = {0.0f, 0.0f, length};
+
+    float x_rotated[3], y_rotated[3], z_rotated[3];
+
+    // Manually transform vectors by rotation matrix (top 3x3 part)
+    x_rotated[0] = rot_matrix[0] * x_axis[0] + rot_matrix[4] * x_axis[1] + rot_matrix[8] * x_axis[2];
+    x_rotated[1] = rot_matrix[1] * x_axis[0] + rot_matrix[5] * x_axis[1] + rot_matrix[9] * x_axis[2];
+    x_rotated[2] = rot_matrix[2] * x_axis[0] + rot_matrix[6] * x_axis[1] + rot_matrix[10] * x_axis[2];
+
+    y_rotated[0] = rot_matrix[0] * y_axis[0] + rot_matrix[4] * y_axis[1] + rot_matrix[8] * y_axis[2];
+    y_rotated[1] = rot_matrix[1] * y_axis[0] + rot_matrix[5] * y_axis[1] + rot_matrix[9] * y_axis[2];
+    y_rotated[2] = rot_matrix[2] * y_axis[0] + rot_matrix[6] * y_axis[1] + rot_matrix[10] * y_axis[2];
+
+    z_rotated[0] = rot_matrix[0] * z_axis[0] + rot_matrix[4] * z_axis[1] + rot_matrix[8] * z_axis[2];
+    z_rotated[1] = rot_matrix[1] * z_axis[0] + rot_matrix[5] * z_axis[1] + rot_matrix[9] * z_axis[2];
+    z_rotated[2] = rot_matrix[2] * z_axis[0] + rot_matrix[6] * z_axis[1] + rot_matrix[10] * z_axis[2];
+
+
+    float end_x[3], end_y[3], end_z[3];
+    Vec3Add(position, x_rotated, end_x);
+    Vec3Add(position, y_rotated, end_y);
+    Vec3Add(position, z_rotated, end_z);
+
+    // X axis - red
+    AddDebugLineRGB(position[0], position[1], position[2], end_x[0], end_x[1], end_x[2], 1.0f, 0.0f, 0.0f);
+    // Y axis - green
+    AddDebugLineRGB(position[0], position[1], position[2], end_y[0], end_y[1], end_y[2], 0.0f, 1.0f, 0.0f);
+    // Z axis - blue
+    AddDebugLineRGB(position[0], position[1], position[2], end_z[0], end_z[1], end_z[2], 0.0f, 0.0f, 1.0f);
+}
+
 void AddDebugBox(const float* center, const float* half_extents, const float* color) {
     float cx = center[0], cy = center[1], cz = center[2];
     float hx = half_extents[0], hy = half_extents[1], hz = half_extents[2];
@@ -537,6 +578,31 @@ void AddDebugFrustum(const float* view_matrix, const float* proj_matrix, const f
         AddDebugLine(cam_pos, world_corners[1], cone_color);
         AddDebugLine(cam_pos, world_corners[2], cone_color);
         AddDebugLine(cam_pos, world_corners[3], cone_color);
+    }
+}
+
+void AddEntityOriginMarker(struct LEEntity* entity, struct TransformComponent* transform, float marker_size) {
+    if (!entity || !transform) return;
+    AddDebugAxesRotated(transform->position, transform->rotation, marker_size);
+}
+
+void AddAllEntityOriginMarkers(struct LevelData* level, struct LEEntityHandle selected_entity_handle, float marker_size) {
+    if (!level) return;
+
+    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
+        struct LEEntity* entity = &level->entity_table.entities[i];
+        if (entity->id == 0) continue;
+
+        struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
+        int is_selected = (handle.id == selected_entity_handle.id && handle.generation == selected_entity_handle.generation);
+
+        // Draw if global toggle is on OR if this specific entity is selected
+        if (g_debug_render.show_entity_markers || is_selected) {
+            struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
+            if (transform) {
+                AddEntityOriginMarker(entity, transform, marker_size);
+            }
+        }
     }
 }
 

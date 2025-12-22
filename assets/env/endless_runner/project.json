@@ -1,0 +1,9 @@
+{
+	"name":	"endless_runner",
+	"version":	1,
+	"levels":	[{
+			"name":	"Level 1",
+			"path":	"levels/level1.json"
+		}],
+	"active_level":	0
+}

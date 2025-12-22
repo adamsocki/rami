@@ -53,9 +53,14 @@ void AddDebugLineRGB(float x1, float y1, float z1, float x2, float y2, float z2,
 // Higher-level debug primitives
 void AddDebugGrid(float size, float spacing);
 void AddDebugAxes(const float* position, float length);
+void AddDebugAxesRotated(const float* position, const float* euler_radians, float length);
 void AddDebugBox(const float* center, const float* half_extents, const float* color);
 void AddDebugSphere(const float* center, float radius, const float* color, int segments);
 void AddDebugFrustum(const float* view_matrix, const float* proj_matrix, const float* color);
+
+// Entity markers
+void AddEntityOriginMarker(struct LEEntity* entity, struct TransformComponent* transform, float marker_size);
+void AddAllEntityOriginMarkers(struct LevelData* level, struct LEEntityHandle selected_entity_handle, float marker_size);
 
 // Render all queued debug lines
 void RenderDebugLines(VkCommandBuffer cmd, const float* view_proj_matrix);
