@@ -15,6 +15,7 @@ void RenderEditorMenuBar(void);
 void RenderEntityListPanel(void);
 void RenderPropertyPanel(void);
 void RenderLevelSettingsPanel(void);
+void RenderProjectExplorer(void);
 void RenderToolbar(void);
 void RenderDebugPanel(void);
 

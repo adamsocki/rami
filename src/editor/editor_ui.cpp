@@ -7,9 +7,11 @@
 #include "../systems/light_system.h"
 #include "../vulkan.h"
 #include "../platform/file_dialog.h"
+#include "../project/project_manager.h"
 #include "../../external/imgui/imgui.h"
 #include <string.h>
 #include <stdio.h>
+#include <sys/stat.h>
 
 // Helper to warn about unsaved changes
 static int CheckUnsavedChanges(void) {
@@ -47,6 +49,7 @@ static bool s_show_entity_list = true;
 static bool s_show_property_panel = true;
 static bool s_show_asset_browser = false;
 static bool s_show_level_settings = false;
+static bool s_show_project_explorer = true;
 static bool s_show_debug_panel = false;
 
 static const char* get_default_new_entity_model_path(void) {
@@ -68,12 +71,135 @@ static const char* get_default_new_entity_model_path(void) {
     return "";
 }
 
+static int HasLoadedProject(const struct ProjectData* project) {
+    return project && project->root_path[0] != '\0';
+}
+
+static void GetPathBasename(const char* path, char* output, size_t outputSize) {
+    const char* end = NULL;
+    const char* start = NULL;
+    size_t len = 0;
+
+    if (!output || outputSize == 0) return;
+    output[0] = '\0';
+    if (!path || path[0] == '\0') return;
+
+    end = path + strlen(path);
+    while (end > path && (end[-1] == '/' || end[-1] == '\\')) {
+        end--;
+    }
+    start = end;
+    while (start > path && start[-1] != '/' && start[-1] != '\\') {
+        start--;
+    }
+    len = (size_t)(end - start);
+    if (len == 0 || len >= outputSize) return;
+
+    memcpy(output, start, len);
+    output[len] = '\0';
+}
+
+static int BuildProjectChildPath(const struct ProjectData* project, const char* relative_path,
+                                 char* out_path, size_t out_size) {
+    size_t root_len = 0;
+    int len = 0;
+
+    if (!project || !relative_path || !out_path || out_size == 0) return PROJECT_ERR_INVALID;
+    if (project->root_path[0] == '\0' || relative_path[0] == '\0') return PROJECT_ERR_INVALID;
+    if (relative_path[0] == '/') return PROJECT_ERR_INVALID;
+
+    root_len = strlen(project->root_path);
+    while (root_len > 1 && project->root_path[root_len - 1] == '/') {
+        root_len--;
+    }
+    if (root_len == 0) return PROJECT_ERR_INVALID;
+
+    if (root_len == 1 && project->root_path[0] == '/') {
+        len = snprintf(out_path, out_size, "/%s", relative_path);
+    } else {
+        len = snprintf(out_path, out_size, "%.*s/%s", (int)root_len, project->root_path, relative_path);
+    }
+
+    if (len <= 0 || len >= (int)out_size) return PROJECT_ERR_INVALID;
+
+    if (root_len > 1) {
+        if (strncmp(out_path, project->root_path, root_len) != 0 || out_path[root_len] != '/') {
+            return PROJECT_ERR_INVALID;
+        }
+    } else {
+        if (out_path[0] != '/') return PROJECT_ERR_INVALID;
+    }
+
+    return PROJECT_OK;
+}
+
+static void RefreshAssetsForProject(const struct ProjectData* project) {
+    char assets_path[PROJECT_FULL_PATH_LEN];
+    int result = BuildProjectChildPath(project, "assets", assets_path, sizeof(assets_path));
+    if (result != PROJECT_OK) return;
+    ScanAssetsDirectory(assets_path);
+}
+
+static int CreateProjectLevel(struct ProjectData* project) {
+    struct LevelData* level = g_editor_state.level;
+    char level_name[PROJECT_NAME_LEN];
+    char level_id[PROJECT_NAME_LEN];
+    char relative_path[PROJECT_PATH_LEN];
+    char full_path[PROJECT_FULL_PATH_LEN];
+    struct stat st;
+    int index = 0;
+    int result = PROJECT_OK;
+
+    if (!HasLoadedProject(project) || !level) return PROJECT_ERR_INVALID;
+
+    index = project->level_count + 1;
+    for (int attempt = 0; attempt < 1000; attempt++, index++) {
+        int name_len = snprintf(level_name, sizeof(level_name), "Level %d", index);
+        int id_len = snprintf(level_id, sizeof(level_id), "level%d", index);
+        int path_len = snprintf(relative_path, sizeof(relative_path), "levels/level%d.json", index);
+
+        if (name_len <= 0 || name_len >= (int)sizeof(level_name)) return PROJECT_ERR_INVALID;
+        if (id_len <= 0 || id_len >= (int)sizeof(level_id)) return PROJECT_ERR_INVALID;
+        if (path_len <= 0 || path_len >= (int)sizeof(relative_path)) return PROJECT_ERR_INVALID;
+
+        result = BuildProjectChildPath(project, relative_path, full_path, sizeof(full_path));
+        if (result != PROJECT_OK) return result;
+        if (stat(full_path, &st) == 0) {
+            continue;
+        }
+
+        result = AddLevelToProject(project, level_name, relative_path);
+        if (result == PROJECT_OK) {
+            break;
+        }
+        if (result != PROJECT_ERR_DUPLICATE) {
+            return result;
+        }
+    }
+
+    if (result != PROJECT_OK) return result;
+
+    ClearLevelData(level);
+    InitLevelData(level);
+    SetLevelName(level, level_name);
+    SetLevelId(level, level_id);
+
+    if (!SaveLevel(level, full_path)) return PROJECT_ERR_IO;
+
+    project->active_level_index = project->level_count - 1;
+    result = SaveProject(project);
+    if (result != PROJECT_OK) return result;
+
+    return EditorLoadProjectLevel(project->active_level_index);
+}
+
 static void SyncBoolState(void) {
     // Sync from EditorState to local bools
     s_show_entity_list = g_editor_state.show_entity_list != 0;
     s_show_property_panel = g_editor_state.show_property_panel != 0;
     s_show_asset_browser = g_editor_state.show_asset_browser != 0;
     s_show_level_settings = g_editor_state.show_level_settings != 0;
+    s_show_project_explorer = g_editor_state.show_project_explorer != 0;
     s_show_debug_panel = g_editor_state.show_debug_panel != 0;
 }
 
@@ -83,6 +209,7 @@ static void SyncIntState(void) {
     g_editor_state.show_property_panel = s_show_property_panel ? 1 : 0;
     g_editor_state.show_asset_browser = s_show_asset_browser ? 1 : 0;
     g_editor_state.show_level_settings = s_show_level_settings ? 1 : 0;
+    g_editor_state.show_project_explorer = s_show_project_explorer ? 1 : 0;
     g_editor_state.show_debug_panel = s_show_debug_panel ? 1 : 0;
 }
 
@@ -93,6 +220,10 @@ void RenderEditorUI(void) {
     
     RenderEditorMenuBar();
     RenderToolbar();
+
+    if (s_show_project_explorer) {
+        RenderProjectExplorer();
+    }
     
     if (s_show_entity_list) {
         RenderEntityListPanel();
@@ -121,9 +252,78 @@ void RenderEditorUI(void) {
 void RenderEditorMenuBar(void) {
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            struct ProjectData* project = g_editor_state.project;
+            int has_project = HasLoadedProject(project);
+
+            if (ImGui::MenuItem("New Project...")) {
+                if (CheckUnsavedChanges()) {
+                    char path[256];
+                    if (ShowOpenDirectoryDialog(path, sizeof(path), "Select Project Folder")) {
+                        char project_name[PROJECT_NAME_LEN];
+                        int result = PROJECT_OK;
+
+                        GetPathBasename(path, project_name, sizeof(project_name));
+                        if (project_name[0] == '\0') {
+                            strncpy(project_name, "Untitled Project", sizeof(project_name) - 1);
+                            project_name[sizeof(project_name) - 1] = '\0';
+                        }
+
+                        result = CreateNewProject(project_name, path, project);
+                        if (result != PROJECT_OK) {
+                            fprintf(stderr, "Failed to create project (%d)\n", result);
+                            if (result == PROJECT_ERR_INVALID) {
+                                ShowConfirmDialog(
+                                    "Create Project Failed",
+                                    "Select an empty folder or create a new folder for the project."
+                                );
+                            }
+                        } else {
+                            RefreshAssetsForProject(project);
+                            if (project->active_level_index >= 0) {
+                                EditorLoadProjectLevel(project->active_level_index);
+                            }
+                        }
+                    }
+                }
+            }
+            if (ImGui::MenuItem("Open Project...")) {
+                if (CheckUnsavedChanges()) {
+                    char path[256];
+                    const char* extensions[] = { "json" };
+                    if (ShowOpenFileDialog(path, sizeof(path), "Project Files", extensions, 1)) {
+                        int result = LoadProject(path, project);
+                        if (result != PROJECT_OK) {
+                            fprintf(stderr, "Failed to load project (%d)\n", result);
+                        } else {
+                            RefreshAssetsForProject(project);
+                            if (project->active_level_index >= 0) {
+                                EditorLoadProjectLevel(project->active_level_index);
+                            } else {
+                                g_editor_state.current_level_path[0] = '\0';
+                                g_editor_state.unsaved_changes = 0;
+                            }
+                        }
+                    }
+                }
+            }
+            if (ImGui::MenuItem("Save Project", NULL, false, has_project)) {
+                int result = SaveProject(project);
+                if (result != PROJECT_OK) {
+                    fprintf(stderr, "Failed to save project (%d)\n", result);
+                }
+            }
+            ImGui::Separator();
+
             if (ImGui::MenuItem("New Level", "Ctrl+N")) {
                 if (CheckUnsavedChanges()) {
-                    EditorNewLevel();
+                    if (has_project) {
+                        int result = CreateProjectLevel(project);
+                        if (result != PROJECT_OK) {
+                            fprintf(stderr, "Failed to create project level (%d)\n", result);
+                        }
+                    } else {
+                        EditorNewLevel();
+                    }
                 }
             }
             if (ImGui::MenuItem("Open Level...", "Ctrl+O")) {
@@ -197,6 +397,7 @@ void RenderEditorMenuBar(void) {
         }
         
         if (ImGui::BeginMenu("View")) {
+            ImGui::MenuItem("Project Explorer", NULL, &s_show_project_explorer);
             ImGui::MenuItem("Entity List", NULL, &s_show_entity_list);
             ImGui::MenuItem("Properties", NULL, &s_show_property_panel);
             ImGui::MenuItem("Level Settings", NULL, &s_show_level_settings);
@@ -257,6 +458,63 @@ void RenderToolbar(void) {
         ImGui::Checkbox("Snap to Grid", (bool*)&g_editor_state.snap_to_grid);
         if (g_editor_state.snap_to_grid) {
             ImGui::SliderFloat("Grid Size", &g_editor_state.grid_size, 0.1f, 5.0f, "%.1f");
+        }
+    }
+    ImGui::End();
+}
+
+void RenderProjectExplorer(void) {
+    ImGui::SetNextWindowPos(ImVec2(220, 30), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(260, 300), ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("Project Explorer", &s_show_project_explorer)) {
+        struct ProjectData* project = g_editor_state.project;
+        if (!HasLoadedProject(project)) {
+            ImGui::Text("No project loaded");
+            ImGui::End();
+            return;
+        }
+
+        ImGui::Text("Project: %s", project->name);
+        ImGui::Text("Root: %s", project->root_path);
+        ImGui::Separator();
+
+        if (ImGui::TreeNode("Levels")) {
+            if (project->level_count <= 0) {
+                ImGui::Text("No levels");
+            }
+
+            for (int i = 0; i < project->level_count; i++) {
+                int flags = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+                if (i == project->active_level_index) {
+                    flags |= ImGuiTreeNodeFlags_Selected;
+                }
+
+                ImGui::PushID(i);
+                ImGui::TreeNodeEx(project->levels[i].name, flags);
+
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                    if (CheckUnsavedChanges()) {
+                        int result = EditorLoadProjectLevel(i);
+                        if (result != PROJECT_OK) {
+                            fprintf(stderr, "Failed to load project level (%d)\n", result);
+                        }
+                    }
+                }
+
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
+
+        ImGui::Separator();
+        if (ImGui::Button("New Level")) {
+            if (CheckUnsavedChanges()) {
+                int result = CreateProjectLevel(project);
+                if (result != PROJECT_OK) {
+                    fprintf(stderr, "Failed to create project level (%d)\n", result);
+                }
+            }
         }
     }
     ImGui::End();

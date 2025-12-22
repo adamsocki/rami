@@ -66,6 +66,12 @@ set(LEVEL_SOURCES
     src/level/world_graph.cpp
 )
 
+# Project sources
+set(PROJECT_SOURCES
+    src/project/project_data.cpp
+    src/project/project_manager.cpp
+)
+
 # Platform sources (macOS)
 set(PLATFORM_SOURCES
     src/platform/file_dialog_mac.mm
@@ -97,6 +103,7 @@ set(SOURCES
     ${SCRIPT_SOURCES}
     ${EDITOR_SOURCES}
     ${LEVEL_SOURCES}
+    ${PROJECT_SOURCES}
     ${CARTRIDGE_SOURCES}
     ${PLATFORM_SOURCES}
     ${CJSON_SOURCES}

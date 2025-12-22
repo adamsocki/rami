@@ -1,0 +1,12 @@
+{
+	"name":	"project_1",
+	"version":	1,
+	"levels":	[{
+			"name":	"Level 1",
+			"path":	"levels/level1.json"
+		}, {
+			"name":	"Level 2",
+			"path":	"levels/level2.json"
+		}],
+	"active_level":	1
+}

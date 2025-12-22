@@ -1,0 +1,17 @@
+{
+	"name":	"Level 2",
+	"id":	"level2",
+	"version":	1,
+	"mode":	"3D",
+	"entities":	[{
+			"name":	"Prop",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 7.0999999046325684, 0.5]
+				},
+				"render":	{
+				}
+			}
+		}]
+}

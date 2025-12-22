@@ -5,6 +5,7 @@
 #include "../core/le_entity.h"
 #include "../level/level_data.h"
 #include "../level/world_graph.h"
+#include "../project/project_data.h"
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../systems/script_system.h"
@@ -28,6 +29,7 @@
 // Level editor state
 static struct GameManager g_game_manager;
 static struct LevelData g_level_data;
+static struct ProjectData g_project_data;
 static int g_initialized = 0;
 
 // Input state
@@ -95,10 +97,14 @@ void LevelEditorCartridgeInit(void) {
     
     // Initialize level data
     InitLevelData(&g_level_data);
+
+    // Initialize project data
+    InitProjectData(&g_project_data);
     
     // Initialize editor state
     InitEditorState();
     g_editor_state.level = &g_level_data;
+    g_editor_state.project = &g_project_data;
     
     // Initialize asset browser
     InitAssetBrowser();
@@ -422,6 +428,7 @@ void LevelEditorCartridgeCleanup(void) {
     ClearUndoRedo();
     ClearAssetBrowser();
     CleanupEditorState();
+    ClearProjectData(&g_project_data);
     ClearLevelData(&g_level_data);
     CleanupGameManager(&g_game_manager);
     ClearScriptRegistry();
