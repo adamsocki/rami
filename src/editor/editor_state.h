@@ -100,6 +100,9 @@ struct EditorState {
 // Global editor state
 extern struct EditorState g_editor_state;
 
+// Global reload requested flag for hot-reload
+extern int g_reload_requested;
+
 // Editor initialization
 void InitEditorState(void);
 void CleanupEditorState(void);

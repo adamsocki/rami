@@ -202,16 +202,31 @@ static cJSON* SerializeScript(struct ScriptComponent* comp) {
     
     cJSON* json = cJSON_CreateObject();
     
-    if (comp->script_name[0] != '\0') {
-        cJSON_AddStringToObject(json, "name", comp->script_name);
-    }
-    
-    if (comp->param_count > 0) {
-        cJSON* params = cJSON_CreateArray();
-        for (int i = 0; i < comp->param_count; i++) {
-            cJSON_AddItemToArray(params, cJSON_CreateNumber(comp->params[i]));
+    // New format: array of script instances
+    if (comp->instance_count > 0) {
+        cJSON* scripts_array = cJSON_CreateArray();
+        
+        for (int i = 0; i < comp->instance_count; i++) {
+            struct ScriptInstance* instance = &comp->instances[i];
+            
+            cJSON* script_obj = cJSON_CreateObject();
+            
+            if (instance->script_name[0] != '\0') {
+                cJSON_AddStringToObject(script_obj, "name", instance->script_name);
+            }
+            
+            if (instance->param_count > 0) {
+                cJSON* params = cJSON_CreateArray();
+                for (int j = 0; j < instance->param_count; j++) {
+                    cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[j]));
+                }
+                cJSON_AddItemToObject(script_obj, "params", params);
+            }
+            
+            cJSON_AddItemToArray(scripts_array, script_obj);
         }
-        cJSON_AddItemToObject(json, "params", params);
+        
+        cJSON_AddItemToObject(json, "scripts", scripts_array);
     }
     
     return json;

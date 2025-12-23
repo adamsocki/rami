@@ -1,8 +1,10 @@
 #include "editor_ui.h"
 #include "asset_browser.h"
 #include "undo_redo.h"
+#include "script_watcher.h"
 #include "../log.h"
 #include "../scripts/script_registry.h"
+#include "../scripts/script_library.h"
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../vulkan.h"
@@ -17,6 +19,9 @@
 #include <math.h>
 #include <sys/stat.h>
 #include <dirent.h>
+
+// Global script watcher
+extern struct ScriptWatcher g_script_watcher;
 
 static int DirectoryExists(const char* path) {
     if (!path || path[0] == '\0') return 0;
@@ -729,6 +734,7 @@ void RenderToolbar(void) {
     ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize;
     
     if (ImGui::Begin("Toolbar", NULL, flags)) {
+        UpdateScriptWatcher(&g_script_watcher);
         // Tool buttons
         bool selected = (g_editor_state.current_tool == Tool_Select);
         if (ImGui::Selectable("Select (Q)", selected)) {
@@ -756,6 +762,40 @@ void RenderToolbar(void) {
         ImGui::Checkbox("Snap to Grid", (bool*)&g_editor_state.snap_to_grid);
         if (g_editor_state.snap_to_grid) {
             ImGui::SliderFloat("Grid Size", &g_editor_state.grid_size, 0.1f, 5.0f, "%.1f");
+        }
+        
+        ImGui::Separator();
+        
+        // Script reload section
+        if (IsReloadRequired(&g_script_watcher)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.0f, 0.0f));
+            ImGui::Text("Scripts Modified - Reload Required");
+            ImGui::PopStyleColor();
+            
+            ImGui::SameLine();
+        }
+        
+        if (ImGui::Button("Reload Scripts")) {
+            // Trigger build and reload
+            printf("Triggering script reload...\n");
+            
+            int scan_result = ScanScriptsDirectory(&g_script_watcher);
+            if (scan_result < 0) {
+                fprintf(stderr, "Script scan failed, reload canceled\n");
+            } else {
+                // Build the game library
+                int build_ok = system("cmake --build build --target rami_game");
+                if (build_ok != 0) {
+                    fprintf(stderr, "Build failed, reload canceled\n");
+                } else {
+                    // Request reload at a safe point in the main loop
+                    extern int g_reload_requested;
+                    g_reload_requested = 1;
+                    
+                    // Clear the reload flag
+                    ClearReloadRequired(&g_script_watcher);
+                }
+            }
         }
     }
     ImGui::End();
@@ -1264,141 +1304,191 @@ void RenderPropertyPanel(void) {
             if (script && RenderComponentHeader("Script", &script->header.enabled, Component_Script, g_editor_state.selected)) {
                 bool changed = false;
                 
-                // Script dropdown - shows registered scripts
-                ImGui::Text("Script:");
-                
-                int script_count = GetRegisteredScriptCount();
-                
-                // Find current script index
-                int current_script_idx = -1;
-                const char* current_script_name = "(None)";
-                struct ScriptInfo* current_info = NULL;
-                
-                if (script->script_name[0] != '\0') {
-                    current_script_idx = GetScriptIndex(script->script_name);
-                    if (current_script_idx >= 0) {
-                        current_info = GetScriptByIndex(current_script_idx);
-                        current_script_name = script->script_name;
-                    } else {
-                        current_script_name = script->script_name;
-                    }
-                }
-                
-                // Combo box for script selection
-                ImGui::SetNextItemWidth(-1);
-                if (ImGui::BeginCombo("##ScriptCombo", current_script_name)) {
-                    // None option
-                    if (ImGui::Selectable("(None)", current_script_idx == -1)) {
-                        script->script_name[0] = '\0';
-                        script->param_count = 0;
-                        changed = true;
-                    }
+                // Iterate over all script instances
+                for (int i = 0; i < script->instance_count; i++) {
+                    struct ScriptInstance* instance = &script->instances[i];
                     
-                    // List all registered scripts
-                    for (int i = 0; i < script_count; i++) {
-                        struct ScriptInfo* info = GetScriptByIndex(i);
-                        if (!info) continue;
+                    // Collapsible header for each script instance
+                    char header_label[128];
+                    snprintf(header_label, sizeof(header_label), "Script: %s", instance->script_name);
+                    
+                    ImGui::PushID(i);
+                    if (ImGui::CollapsingHeader(header_label)) {
+                        // Script dropdown - shows registered scripts
+                        ImGui::Text("Script:");
                         
-                        bool is_selected = (current_script_idx == i);
-                        if (ImGui::Selectable(info->name, is_selected)) {
-                            strncpy(script->script_name, info->name, 63);
-                            script->script_name[63] = '\0';
-                            
-                            // Initialize parameters with defaults from script info
-                            script->param_count = info->param_count;
-                            for (int p = 0; p < info->param_count && p < 16; p++) {
-                                script->params[p] = info->params[p].default_value;
+                        int script_count = GetRegisteredScriptCount();
+                        
+                        // Find current script index
+                        int current_script_idx = -1;
+                        const char* current_script_name = "(None)";
+                        struct ScriptInfo* current_info = NULL;
+                        
+                        if (instance->script_name[0] != '\0') {
+                            current_script_idx = GetScriptIndex(instance->script_name);
+                            if (current_script_idx >= 0) {
+                                current_info = GetScriptByIndex(current_script_idx);
+                                current_script_name = instance->script_name;
+                            } else {
+                                current_script_name = instance->script_name;
+                            }
+                        }
+                        
+                        // Combo box for script selection
+                        ImGui::SetNextItemWidth(-1);
+                        if (ImGui::BeginCombo("##ScriptCombo", current_script_name)) {
+                            // None option
+                            if (ImGui::Selectable("(None)", current_script_idx == -1)) {
+                                instance->script_name[0] = '\0';
+                                instance->param_count = 0;
+                                changed = true;
                             }
                             
+                            // List all registered scripts
+                            for (int j = 0; j < script_count; j++) {
+                                struct ScriptInfo* info = GetScriptByIndex(j);
+                                if (!info) continue;
+                                
+                                bool is_selected = (current_script_idx == j);
+                                if (ImGui::Selectable(info->name, is_selected)) {
+                                    strncpy(instance->script_name, info->name, 63);
+                                    instance->script_name[63] = '\0';
+                                    
+                                    // Initialize parameters with defaults from script info
+                                    instance->param_count = info->param_count;
+                                    for (int p = 0; p < info->param_count && p < 16; p++) {
+                                        instance->params[p] = info->params[p].default_value;
+                                    }
+                                    
+                                    changed = true;
+                                }
+                                
+                                // Tooltip with script description
+                                if (ImGui::IsItemHovered() && info->description[0] != '\0') {
+                                    ImGui::BeginTooltip();
+                                    ImGui::Text("%s", info->description);
+                                    ImGui::EndTooltip();
+                                }
+                                
+                                if (is_selected) {
+                                    ImGui::SetItemDefaultFocus();
+                                }
+                            }
+                            ImGui::EndCombo();
+                        }
+                        
+                        // Show parameters based on script definition
+                        if (current_info && current_info->param_count > 0) {
+                            ImGui::Separator();
+                            ImGui::Text("Parameters:");
+                            
+                            int param_idx = 0;
+                            for (int j = 0; j < current_info->param_count && param_idx < 16; j++) {
+                                struct ScriptParamDef* param_def = &current_info->params[j];
+                                
+                                switch (param_def->type) {
+                                    case ParamType_Float: {
+                                        if (ImGui::DragFloat(param_def->name, &instance->params[param_idx],
+                                                            0.1f, param_def->min_value, param_def->max_value)) {
+                                            changed = true;
+                                        }
+                                        param_idx++;
+                                        break;
+                                    }
+                                    case ParamType_Int: {
+                                        int val = (int)instance->params[param_idx];
+                                        if (ImGui::DragInt(param_def->name, &val,
+                                                           1.0f, (int)param_def->min_value, (int)param_def->max_value)) {
+                                            instance->params[param_idx] = (float)val;
+                                            changed = true;
+                                        }
+                                        param_idx++;
+                                        break;
+                                    }
+                                    case ParamType_Bool: {
+                                        bool val = instance->params[param_idx] != 0.0f;
+                                        if (ImGui::Checkbox(param_def->name, &val)) {
+                                            instance->params[param_idx] = val ? 1.0f : 0.0f;
+                                            changed = true;
+                                        }
+                                        param_idx++;
+                                        break;
+                                    }
+                                    case ParamType_Vec3: {
+                                        float vec[3] = {
+                                            instance->params[param_idx],
+                                            instance->params[param_idx + 1],
+                                            instance->params[param_idx + 2]
+                                        };
+                                        if (ImGui::DragFloat3(param_def->name, vec, 0.1f)) {
+                                            instance->params[param_idx] = vec[0];
+                                            instance->params[param_idx + 1] = vec[1];
+                                            instance->params[param_idx + 2] = vec[2];
+                                            changed = true;
+                                        }
+                                        param_idx += 3;
+                                        break;
+                                    }
+                                    default:
+                                        param_idx++;
+                                        break;
+                                }
+                                
+                                // Tooltip with parameter description
+                                if (ImGui::IsItemHovered() && param_def->description[0] != '\0') {
+                                    ImGui::BeginTooltip();
+                                    ImGui::Text("%s", param_def->description);
+                                    ImGui::EndTooltip();
+                                }
+                            }
+                        } else if (instance->param_count > 0 && !current_info) {
+                            // Fallback for unknown scripts - show raw parameters
+                            ImGui::Separator();
+                            ImGui::Text("Parameters (raw):");
+                            for (int j = 0; j < instance->param_count && j < 16; j++) {
+                                char label[16];
+                                snprintf(label, sizeof(label), "Param %d", j);
+                                changed |= ImGui::DragFloat(label, &instance->params[j], 0.1f);
+                            }
+                        }
+                        
+                        // Remove script button
+                        ImGui::Separator();
+                        if (ImGui::Button("Remove Script")) {
+                            RemoveScriptInstance(script, i);
                             changed = true;
                         }
-                        
-                        // Tooltip with script description
-                        if (ImGui::IsItemHovered() && info->description[0] != '\0') {
-                            ImGui::BeginTooltip();
-                            ImGui::Text("%s", info->description);
-                            ImGui::EndTooltip();
-                        }
-                        
-                        if (is_selected) {
-                            ImGui::SetItemDefaultFocus();
-                        }
                     }
-                    ImGui::EndCombo();
+                    ImGui::PopID();
                 }
                 
-                // Show parameters based on script definition
-                if (current_info && current_info->param_count > 0) {
-                    ImGui::Separator();
-                    ImGui::Text("Parameters:");
-                    
-                    int param_idx = 0;
-                    for (int i = 0; i < current_info->param_count && param_idx < 16; i++) {
-                        struct ScriptParamDef* param_def = &current_info->params[i];
-                        
-                        switch (param_def->type) {
-                            case ParamType_Float: {
-                                if (ImGui::DragFloat(param_def->name, &script->params[param_idx], 
-                                                    0.1f, param_def->min_value, param_def->max_value)) {
-                                    changed = true;
-                                }
-                                param_idx++;
-                                break;
-                            }
-                            case ParamType_Int: {
-                                int val = (int)script->params[param_idx];
-                                if (ImGui::DragInt(param_def->name, &val, 
-                                                   1.0f, (int)param_def->min_value, (int)param_def->max_value)) {
-                                    script->params[param_idx] = (float)val;
-                                    changed = true;
-                                }
-                                param_idx++;
-                                break;
-                            }
-                            case ParamType_Bool: {
-                                bool val = script->params[param_idx] != 0.0f;
-                                if (ImGui::Checkbox(param_def->name, &val)) {
-                                    script->params[param_idx] = val ? 1.0f : 0.0f;
-                                    changed = true;
-                                }
-                                param_idx++;
-                                break;
-                            }
-                            case ParamType_Vec3: {
-                                float vec[3] = {
-                                    script->params[param_idx],
-                                    script->params[param_idx + 1],
-                                    script->params[param_idx + 2]
-                                };
-                                if (ImGui::DragFloat3(param_def->name, vec, 0.1f)) {
-                                    script->params[param_idx] = vec[0];
-                                    script->params[param_idx + 1] = vec[1];
-                                    script->params[param_idx + 2] = vec[2];
-                                    changed = true;
-                                }
-                                param_idx += 3;
-                                break;
-                            }
-                            default:
-                                param_idx++;
-                                break;
-                        }
-                        
-                        // Tooltip with parameter description
-                        if (ImGui::IsItemHovered() && param_def->description[0] != '\0') {
-                            ImGui::BeginTooltip();
-                            ImGui::Text("%s", param_def->description);
-                            ImGui::EndTooltip();
-                        }
+                // Add script button
+                ImGui::Separator();
+                int script_count = GetRegisteredScriptCount();
+                if (script_count > 0) {
+                    if (ImGui::Button("Add Script")) {
+                        // Show script selection popup
+                        ImGui::OpenPopup("AddScriptPopup");
                     }
-                } else if (script->param_count > 0 && !current_info) {
-                    // Fallback for unknown scripts - show raw parameters
-                    ImGui::Separator();
-                    ImGui::Text("Parameters (raw):");
-                    for (int i = 0; i < script->param_count && i < 16; i++) {
-                        char label[16];
-                        snprintf(label, sizeof(label), "Param %d", i);
-                        changed |= ImGui::DragFloat(label, &script->params[i], 0.1f);
+                    
+                    if (ImGui::BeginPopup("AddScriptPopup")) {
+                        for (int j = 0; j < script_count; j++) {
+                            struct ScriptInfo* info = GetScriptByIndex(j);
+                            if (!info) continue;
+                            
+                            if (ImGui::Selectable(info->name)) {
+                                AddScriptInstance(script, info->name);
+                                changed = true;
+                            }
+                            
+                            // Tooltip with script description
+                            if (ImGui::IsItemHovered() && info->description[0] != '\0') {
+                                ImGui::BeginTooltip();
+                                ImGui::Text("%s", info->description);
+                                ImGui::EndTooltip();
+                            }
+                        }
+                        ImGui::EndPopup();
                     }
                 }
                 

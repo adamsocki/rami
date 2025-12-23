@@ -51,8 +51,13 @@ compile_shaders
 # Configure with CMake
 cmake -S . -B build
 
-# Build the project
-cmake --build build
+# Build game logic library first
+echo "Building game logic library..."
+cmake --build build --target rami_game
+
+# Build main executable
+echo "Building engine..."
+cmake --build build --target rami
 
 echo "Build successful!"
 echo "Running the application..."

@@ -27,6 +27,14 @@ typedef void (*ScriptTriggerFunc)(struct LEEntity* self, struct LEEntity* other,
 typedef void (*ScriptCollisionFunc)(struct LEEntity* self, struct LEEntity* other, struct CollisionInfo* info, struct LevelData* level);
 typedef void (*ScriptEventFunc)(struct LEEntity* self, struct Event* event, struct LevelData* level);
 
+// State persistence callbacks for hot-reload
+typedef void (*ScriptSaveStateFunc)(struct ScriptInstance* instance, char* buffer, int buffer_size);
+typedef void (*ScriptRestoreStateFunc)(struct ScriptInstance* instance, const char* buffer, int buffer_size);
+
+// State persistence callbacks for hot-reload
+typedef void (*ScriptSaveStateFunc)(struct ScriptInstance* instance, char* buffer, int buffer_size);
+typedef void (*ScriptRestoreStateFunc)(struct ScriptInstance* instance, const char* buffer, int buffer_size);
+
 // Collision info passed to collision callbacks
 struct CollisionInfo {
     float contact_point[3];
@@ -73,6 +81,10 @@ struct ScriptInfo {
     // Generic event handler (for custom events)
     ScriptEventFunc on_event;
     
+    // State persistence callbacks for hot-reload
+    ScriptSaveStateFunc save_state;
+    ScriptRestoreStateFunc restore_state;
+    
     // Editor metadata for parameters
     struct ScriptParamDef params[MAX_SCRIPT_PARAMS];
     int param_count;
@@ -94,6 +106,10 @@ extern struct ScriptRegistry g_script_registry;
 void InitScriptRegistry(void);
 void ClearScriptRegistry(void);
 
+// Active script instance (set by script system for per-instance callbacks)
+void SetActiveScriptInstance(struct ScriptInstance* instance);
+struct ScriptInstance* GetActiveScriptInstance(void);
+
 // Script registration
 int RegisterScript(struct ScriptInfo* info);
 struct ScriptInfo* FindScript(const char* name);
@@ -112,7 +128,7 @@ void AddScriptParamInt(struct ScriptInfo* info, const char* name, int default_va
 void AddScriptParamBool(struct ScriptInfo* info, const char* name, int default_val, const char* desc);
 void AddScriptParamVec3(struct ScriptInfo* info, const char* name, const char* desc);
 
-// Get parameter value from script component
+// Get parameter value from script component (legacy - works with first instance)
 float GetScriptParamFloat(struct ScriptComponent* script, int param_index);
 int GetScriptParamInt(struct ScriptComponent* script, int param_index);
 int GetScriptParamBool(struct ScriptComponent* script, int param_index);
@@ -120,9 +136,19 @@ void GetScriptParamVec3(struct ScriptComponent* script, int param_index, float* 
 void SetScriptParamFloat(struct ScriptComponent* script, int param_index, float value);
 void SetScriptParamVec3(struct ScriptComponent* script, int param_index, float x, float y, float z);
 
+// Get parameter value from script instance (new - works with specific instance)
+float GetInstanceParamFloat(struct ScriptInstance* instance, int param_index);
+int GetInstanceParamInt(struct ScriptInstance* instance, int param_index);
+int GetInstanceParamBool(struct ScriptInstance* instance, int param_index);
+void GetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float* out_vec);
+void SetInstanceParamFloat(struct ScriptInstance* instance, int param_index, float value);
+void SetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float x, float y, float z);
+
 // Allocate script runtime data
 void* AllocateScriptData(struct ScriptComponent* script, struct ScriptInfo* info);
 void FreeScriptData(struct ScriptComponent* script);
+void* AllocateInstanceData(struct ScriptInstance* instance, struct ScriptInfo* info);
+void FreeInstanceData(struct ScriptInstance* instance);
 
 // Register all built-in scripts
 void RegisterBuiltinScripts(void);
@@ -132,4 +158,3 @@ void RegisterBuiltinScripts(void);
 #endif
 
 #endif // SCRIPT_REGISTRY_H
-

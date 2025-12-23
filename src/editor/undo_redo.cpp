@@ -58,7 +58,8 @@ static void save_entity_data(struct LevelData* level, struct LEEntityHandle hand
         struct ScriptComponent* s = GetLEScript(&level->entity_table, &level->components, handle);
         if (s) {
             memcpy(&data->script, s, sizeof(struct ScriptComponent));
-            data->script.script_data = NULL;  // Don't preserve runtime data
+            // Note: script instances and their data pointers are not preserved (scripts must reinitialize)
+            // The instances array will be restored, but script_data pointers will be NULL
         }
     }
     
@@ -301,7 +302,8 @@ int Undo(void) {
                                                                    &g_undo_redo.level->components, handle);
                             if (s) {
                                 memcpy(s, &data->script, sizeof(struct ScriptComponent));
-                                s->script_data = NULL;
+                                // Note: script instances and their data pointers are not preserved (scripts must reinitialize)
+                                // The instances array will be restored, but script_data pointers will be NULL
                             }
                         }
                         

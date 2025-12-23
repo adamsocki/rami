@@ -196,21 +196,51 @@ static void ParseLightComponent(cJSON* json, struct LightComponent* comp) {
 static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp) {
     if (!json || !comp) return;
     
-    cJSON* name = cJSON_GetObjectItem(json, "name");
-    cJSON* params = cJSON_GetObjectItem(json, "params");
+    // Check for new multi-script format
+    cJSON* scripts_array = cJSON_GetObjectItem(json, "scripts");
     
-    if (name && cJSON_IsString(name)) {
-        strncpy(comp->script_name, name->valuestring, sizeof(comp->script_name) - 1);
-    }
-    
-    if (params && cJSON_IsArray(params)) {
-        int count = cJSON_GetArraySize(params);
-        if (count > 16) count = 16;
-        comp->param_count = count;
+    if (scripts_array && cJSON_IsArray(scripts_array)) {
+        // New format: array of script instances
+        int count = cJSON_GetArraySize(scripts_array);
         for (int i = 0; i < count; i++) {
-            cJSON* item = cJSON_GetArrayItem(params, i);
-            if (item && cJSON_IsNumber(item)) {
-                comp->params[i] = (float)item->valuedouble;
+            cJSON* script_obj = cJSON_GetArrayItem(scripts_array, i);
+            if (!script_obj) continue;
+            
+            cJSON* name = cJSON_GetObjectItem(script_obj, "name");
+            cJSON* params = cJSON_GetObjectItem(script_obj, "params");
+            
+            if (name && cJSON_IsString(name)) {
+                struct ScriptInstance* instance = AddScriptInstance(comp, name->valuestring);
+                if (instance && params && cJSON_IsArray(params)) {
+                    int param_count = cJSON_GetArraySize(params);
+                    if (param_count > 16) param_count = 16;
+                    instance->param_count = param_count;
+                    for (int j = 0; j < param_count; j++) {
+                        cJSON* item = cJSON_GetArrayItem(params, j);
+                        if (item && cJSON_IsNumber(item)) {
+                            instance->params[j] = (float)item->valuedouble;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Legacy format: single script
+        cJSON* name = cJSON_GetObjectItem(json, "name");
+        cJSON* params = cJSON_GetObjectItem(json, "params");
+        
+        if (name && cJSON_IsString(name)) {
+            struct ScriptInstance* instance = AddScriptInstance(comp, name->valuestring);
+            if (instance && params && cJSON_IsArray(params)) {
+                int count = cJSON_GetArraySize(params);
+                if (count > 16) count = 16;
+                instance->param_count = count;
+                for (int i = 0; i < count; i++) {
+                    cJSON* item = cJSON_GetArrayItem(params, i);
+                    if (item && cJSON_IsNumber(item)) {
+                        instance->params[i] = (float)item->valuedouble;
+                    }
+                }
             }
         }
     }

@@ -1,11 +1,15 @@
 #include "editor_state.h"
 #include "undo_redo.h"
+#include "script_watcher.h"
 #include "../log.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+
+// Global reload requested flag for hot-reload
+int g_reload_requested = 0;
 
 // Global editor state
 struct EditorState g_editor_state;
@@ -73,7 +77,7 @@ void InitEditorState(void) {
     g_editor_state.show_level_settings = 0;
     g_editor_state.show_project_explorer = 1;
     g_editor_state.show_debug_panel = 0;
-
+    
     // Initialize debug render state with defaults
     memset(&g_debug_render, 0, sizeof(struct DebugRenderState));
     g_debug_render.show_grid = 1;           // Grid on by default
@@ -84,12 +88,16 @@ void InitEditorState(void) {
     g_debug_render.show_light_gizmos = 0;
     g_debug_render.grid_size = 20.0f;       // 20x20 units
     g_debug_render.grid_spacing = 1.0f;     // 1 unit between lines
-
+    
     g_editor_state.filter_by_role = 0;
     g_editor_state.role_filter = Role_Prop;
     
     g_editor_state.new_entity_role = Role_Prop;
     strcpy(g_editor_state.new_entity_name, "New Entity");
+    
+    // Initialize script watcher
+    extern struct ScriptWatcher g_script_watcher;
+    InitScriptWatcher(&g_script_watcher);
     
     LOG_SYSTEM("Editor state initialized\n");
 }

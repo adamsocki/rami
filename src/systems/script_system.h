@@ -47,6 +47,9 @@ void CallScriptCollision(struct LevelData* level, struct LEEntityHandle entity_a
 // Generic event callback
 void CallScriptEvent(struct LevelData* level, struct LEEntityHandle entity, struct Event* event);
 
+// Hot-reload support
+void ProcessScriptReload(struct GameManager* gm, struct LevelData* level);
+
 #ifdef __cplusplus
 }
 #endif
