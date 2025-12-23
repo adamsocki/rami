@@ -520,7 +520,7 @@ void PhysicsSystemUpdate(struct GameManager* gm, float dt) {
         if (!(entity->component_mask & Component_Collider)) continue;
         if (!(entity->component_mask & Component_Transform)) continue;
         
-        collider_entities[collider_count++] = MakeLEEntityHandle(entity->id, entity->generation);
+        collider_entities[collider_count++] = MakeLEEntityHandle(entity->index, entity->generation);
     }
     
     // Test all pairs

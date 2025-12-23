@@ -22,7 +22,7 @@ static void TestScriptOnInit(void* script_data, struct ScriptInstance* instance,
     if (!script_data || !self || !level) return;
     
     struct TestScript* script = (struct TestScript*)script_data;
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     if (!transform) return;
     
@@ -38,7 +38,7 @@ static void TestScriptOnUpdate(void* script_data, struct ScriptInstance* instanc
     if (!script_data || !instance || !self || !level) return;
     
     struct TestScript* script = (struct TestScript*)script_data;
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     if (!transform) return;
     

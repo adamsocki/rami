@@ -21,15 +21,17 @@ enum EntityRole {
 };
 
 // Entity handle for safe references
+// Uses index-based lookup for O(1) access performance
 struct LEEntityHandle {
-    int32_t id;
-    int32_t generation;
+    int32_t index;      // Direct index into entities array [0, MAX_LE_ENTITIES)
+    int32_t generation; // Generation counter for validation
 };
 
 // Entity structure
 struct LEEntity {
-    int id;                                  // Unique ID
+    int id;                                  // Unique ID (for serialization/debugging)
     int generation;                          // Generation for handle validation
+    int index;                               // Index in array (for quick validation)
     char name[ENTITY_NAME_LEN];              // Unique name for lookup
     char tag[ENTITY_TAG_LEN];                // Grouping tag (multiple can share)
     enum EntityRole role;                    // Determines valid components
@@ -103,10 +105,13 @@ int GetLEEntityCount(struct LEEntityTable* table);
 int GetActiveLEEntityCount(struct LEEntityTable* table);
 
 // Handle utilities
-struct LEEntityHandle MakeLEEntityHandle(int id, int generation);
+struct LEEntityHandle MakeLEEntityHandle(int index, int generation);
 struct LEEntityHandle InvalidLEEntityHandle(void);
 int CompareLEEntityHandles(struct LEEntityHandle a, struct LEEntityHandle b);
 struct LEEntityHandle GetLEEntityHandleById(struct LEEntityTable* table, int id);
+
+// ID-based lookup (O(n) - use only for serialization/deserialization)
+struct LEEntityHandle FindLEEntityByID(struct LEEntityTable* table, int entity_id);
 
 #ifdef __cplusplus
 }

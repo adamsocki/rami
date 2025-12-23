@@ -593,8 +593,8 @@ void AddAllEntityOriginMarkers(struct LevelData* level, struct LEEntityHandle se
         struct LEEntity* entity = &level->entity_table.entities[i];
         if (entity->id == 0) continue;
 
-        struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
-        int is_selected = (handle.id == selected_entity_handle.id && handle.generation == selected_entity_handle.generation);
+        struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
+        int is_selected = (handle.index == selected_entity_handle.index && handle.generation == selected_entity_handle.generation);
 
         // Draw if global toggle is on OR if this specific entity is selected
         if (g_debug_render.show_entity_markers || is_selected) {

@@ -122,9 +122,12 @@ void BeginUndoTransform(struct LEEntityHandle* handles, int count) {
     g_undo_redo.pending.entity_count = count;
     
     for (int i = 0; i < count; i++) {
-        g_undo_redo.pending.entity_ids[i] = handles[i].id;
-        save_transform_data(g_undo_redo.level, handles[i].id, 
-                           &g_undo_redo.pending.before.transforms[i]);
+        struct LEEntity* entity = GetLEEntity(&g_undo_redo.level->entity_table, handles[i]);
+        if (entity) {
+            g_undo_redo.pending.entity_ids[i] = entity->id;
+            save_transform_data(g_undo_redo.level, entity->id,
+                               &g_undo_redo.pending.before.transforms[i]);
+        }
     }
     
     g_undo_redo.has_pending = 1;
@@ -170,63 +173,75 @@ void RecordCreateEntity(struct LEEntityHandle handle) {
     
     struct UndoAction action;
     memset(&action, 0, sizeof(struct UndoAction));
-    
+
+    struct LEEntity* entity = GetLEEntity(&g_undo_redo.level->entity_table, handle);
+    if (!entity) return;
+
     action.type = UndoAction_CreateEntity;
-    action.entity_ids[0] = handle.id;
+    action.entity_ids[0] = entity->id;
     action.entity_count = 1;
-    
+
     // Save entity data in "after" (since it was created)
     save_entity_data(g_undo_redo.level, handle, &action.after.entity_data);
-    
+
     push_action(&action);
-    LOG_SYSTEM("Recorded entity creation: %d\n", handle.id);
+    LOG_SYSTEM("Recorded entity creation: %d\n", entity->id);
 }
 
 void RecordDeleteEntity(struct LEEntityHandle handle) {
     if (!g_undo_redo.initialized || !g_undo_redo.level) return;
-    
+
+    struct LEEntity* entity = GetLEEntity(&g_undo_redo.level->entity_table, handle);
+    if (!entity) return;
+
     struct UndoAction action;
     memset(&action, 0, sizeof(struct UndoAction));
-    
+
     action.type = UndoAction_DeleteEntity;
-    action.entity_ids[0] = handle.id;
+    action.entity_ids[0] = entity->id;
     action.entity_count = 1;
-    
+
     // Save entity data in "before" (before deletion)
     save_entity_data(g_undo_redo.level, handle, &action.before.entity_data);
-    
+
     push_action(&action);
-    LOG_SYSTEM("Recorded entity deletion: %d\n", handle.id);
+    LOG_SYSTEM("Recorded entity deletion: %d\n", entity->id);
 }
 
 void RecordAddComponent(struct LEEntityHandle handle, enum ComponentType type) {
     if (!g_undo_redo.initialized || !g_undo_redo.level) return;
-    
+
+    struct LEEntity* entity = GetLEEntity(&g_undo_redo.level->entity_table, handle);
+    if (!entity) return;
+
     struct UndoAction action;
     memset(&action, 0, sizeof(struct UndoAction));
-    
+
     action.type = UndoAction_AddComponent;
-    action.entity_ids[0] = handle.id;
+    action.entity_ids[0] = entity->id;
     action.entity_count = 1;
     action.after.component_type = type;
-    
+
     push_action(&action);
-    LOG_SYSTEM("Recorded component add: %d on entity %d\n", type, handle.id);
+    LOG_SYSTEM("Recorded component add: %d on entity %d\n", type, entity->id);
 }
 
 void RecordRemoveComponent(struct LEEntityHandle handle, enum ComponentType type) {
     if (!g_undo_redo.initialized || !g_undo_redo.level) return;
-    
+
+    struct LEEntity* entity = GetLEEntity(&g_undo_redo.level->entity_table, handle);
+    if (!entity) return;
+
     struct UndoAction action;
     memset(&action, 0, sizeof(struct UndoAction));
-    
+
     action.type = UndoAction_RemoveComponent;
-    action.entity_ids[0] = handle.id;
+    action.entity_ids[0] = entity->id;
     action.entity_count = 1;
     action.before.component_type = type;
-    
+
     push_action(&action);
-    LOG_SYSTEM("Recorded component remove: %d on entity %d\n", type, handle.id);
+    LOG_SYSTEM("Recorded component remove: %d on entity %d\n", type, entity->id);
 }
 
 // ============================================================================

@@ -149,11 +149,12 @@ struct LEEntityHandle CreateLEEntity(struct LEEntityTable* table, enum EntityRol
     struct LEEntity* entity = &table->entities[slot];
     entity->id = table->next_id++;
     entity->generation++;
+    entity->index = slot;  // Store index in entity for quick validation
     entity->role = role;
     entity->component_mask = 0;
     entity->active = 1;
     entity->persistent = 0;
-    
+
     if (name && name[0] != '\0') {
         strncpy(entity->name, name, ENTITY_NAME_LEN - 1);
         entity->name[ENTITY_NAME_LEN - 1] = '\0';
@@ -161,37 +162,29 @@ struct LEEntityHandle CreateLEEntity(struct LEEntityTable* table, enum EntityRol
         snprintf(entity->name, ENTITY_NAME_LEN, "Entity_%d", entity->id);
     }
     entity->tag[0] = '\0';
-    
+
     for (int i = 0; i < Component_Count; i++) {
         entity->component_indices[i] = -1;
     }
-    
+
     table->entity_count++;
-    
-    LOG_SYSTEM("Created entity: %s (id=%d, role=%d)\n", entity->name, entity->id, role);
-    
-    return MakeLEEntityHandle(entity->id, entity->generation);
+
+    LOG_SYSTEM("Created entity: %s (id=%d, index=%d, role=%d)\n", entity->name, entity->id, slot, role);
+
+    return MakeLEEntityHandle(slot, entity->generation);  // Use index, not id
 }
 
 void DestroyLEEntity(struct LEEntityTable* table, struct LEEntityHandle handle) {
     if (!table) return;
-    
+
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity) return;
-    
-    // Find the slot
-    int slot = -1;
-    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
-        if (table->entities[i].id == handle.id && table->entities[i].generation == handle.generation) {
-            slot = i;
-            break;
-        }
-    }
-    
-    if (slot == -1) return;
-    
-    LOG_SYSTEM("Destroyed entity: %s (id=%d)\n", entity->name, entity->id);
-    
+
+    // Use index directly from handle (O(1))
+    int slot = handle.index;
+
+    LOG_SYSTEM("Destroyed entity: %s (id=%d, index=%d)\n", entity->name, entity->id, slot);
+
     // Invalidate entity
     entity->id = 0;
     entity->generation++;  // Increment to invalidate existing handles
@@ -200,25 +193,31 @@ void DestroyLEEntity(struct LEEntityTable* table, struct LEEntityHandle handle) 
     for (int i = 0; i < Component_Count; i++) {
         entity->component_indices[i] = -1;
     }
-    
+
     // Add to free list
     if (table->free_list_count < MAX_LE_ENTITIES) {
         table->free_list[table->free_list_count++] = slot;
     }
-    
+
     table->entity_count--;
 }
 
 struct LEEntity* GetLEEntity(struct LEEntityTable* table, struct LEEntityHandle handle) {
-    if (!table || handle.id == 0) return NULL;
-    
-    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
-        if (table->entities[i].id == handle.id && 
-            table->entities[i].generation == handle.generation) {
-            return &table->entities[i];
-        }
+    if (!table) return NULL;
+
+    // Bounds check
+    if (handle.index < 0 || handle.index >= MAX_LE_ENTITIES) {
+        return NULL;
     }
-    return NULL;
+
+    struct LEEntity* entity = &table->entities[handle.index];
+
+    // Validate entity is active and generation matches
+    if (entity->id == 0 || entity->generation != handle.generation) {
+        return NULL;
+    }
+
+    return entity;
 }
 
 int IsValidLEHandle(struct LEEntityTable* table, struct LEEntityHandle handle) {
@@ -504,34 +503,51 @@ int GetActiveLEEntityCount(struct LEEntityTable* table) {
     return count;
 }
 
-struct LEEntityHandle MakeLEEntityHandle(int id, int generation) {
+struct LEEntityHandle MakeLEEntityHandle(int index, int generation) {
     struct LEEntityHandle handle;
-    handle.id = id;
+    handle.index = index;
     handle.generation = generation;
     return handle;
 }
 
 struct LEEntityHandle InvalidLEEntityHandle(void) {
     struct LEEntityHandle handle;
-    handle.id = 0;
+    handle.index = -1;
     handle.generation = 0;
     return handle;
 }
 
 int CompareLEEntityHandles(struct LEEntityHandle a, struct LEEntityHandle b) {
-    return (a.id == b.id && a.generation == b.generation);
+    return (a.index == b.index && a.generation == b.generation);
 }
 
 struct LEEntityHandle GetLEEntityHandleById(struct LEEntityTable* table, int id) {
     if (!table || id == 0) return InvalidLEEntityHandle();
-    
+
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
         if (table->entities[i].id == id) {
-            return MakeLEEntityHandle(
-                table->entities[i].id,
-                table->entities[i].generation
-            );
+            return MakeLEEntityHandle(i, table->entities[i].generation);
         }
     }
     return InvalidLEEntityHandle();
+}
+
+// O(n) lookup by ID - use only for serialization/deserialization
+struct LEEntityHandle FindLEEntityByID(struct LEEntityTable* table, int entity_id) {
+    struct LEEntityHandle invalid;
+    invalid.index = -1;
+    invalid.generation = 0;
+
+    if (!table || entity_id == 0) {
+        return invalid;
+    }
+
+    for (int i = 0; i < MAX_LE_ENTITIES; i++) {
+        struct LEEntity* entity = &table->entities[i];
+        if (entity->id == entity_id) {
+            return MakeLEEntityHandle(i, entity->generation);
+        }
+    }
+
+    return invalid;  // Not found
 }

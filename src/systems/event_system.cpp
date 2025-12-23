@@ -155,10 +155,8 @@ void BroadcastEvent(struct GameManager* gm, struct Event* event) {
             continue;
         }
         
-        struct LEEntityHandle handle;
-        handle.id = entity->id;
-        handle.generation = entity->generation;
-        
+        struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
+
         CallScriptEvent(level, handle, event);
     }
 }
@@ -181,10 +179,8 @@ void BroadcastEventToTag(struct GameManager* gm, struct Event* event, const char
             continue;
         }
         
-        struct LEEntityHandle handle;
-        handle.id = entity->id;
-        handle.generation = entity->generation;
-        
+        struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
+
         CallScriptEvent(level, handle, event);
     }
 }

@@ -34,7 +34,7 @@ static void FindActiveCameraIter(struct LEEntity* entity, struct LEEntityHandle 
     (void)entity;
     struct ActiveCameraSearch* search = (struct ActiveCameraSearch*)user_data;
     if (!search || !search->level) return;
-    if (search->found.id != 0) return;
+    if (search->found.index >= 0) return;
 
     struct CameraComponent* camera = GetLECamera(&search->level->entity_table, &search->level->components, handle);
     if (camera && camera->header.enabled && camera->is_active) {
@@ -46,7 +46,7 @@ static void FindAnyCameraIter(struct LEEntity* entity, struct LEEntityHandle han
     (void)entity;
     struct ActiveCameraSearch* search = (struct ActiveCameraSearch*)user_data;
     if (!search || !search->level) return;
-    if (search->found.id != 0) return;
+    if (search->found.index >= 0) return;
     struct CameraComponent* camera = GetLECamera(&search->level->entity_table, &search->level->components, handle);
     if (camera && camera->header.enabled) {
         search->found = handle;
@@ -252,7 +252,12 @@ void SetActiveLevelCamera(struct LEEntityHandle handle) {
         }
     }
 
-    LOG_SYSTEM("Active camera set to entity %d\n", handle.id);
+    if (g_camera_system.level) {
+        struct LEEntity* entity = GetLEEntity(&g_camera_system.level->entity_table, handle);
+        if (entity) {
+            LOG_SYSTEM("Active camera set to entity %d (index=%d)\n", entity->id, handle.index);
+        }
+    }
 }
 
 void UseEditorCamera(int use_editor) {

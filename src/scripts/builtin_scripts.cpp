@@ -23,7 +23,7 @@ void RotatorScript_Init(struct LEEntity* self, struct LevelData* level) {
 
 void RotatorScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
     // Get transform component
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     if (!transform) return;
     
@@ -59,7 +59,7 @@ void RotatorScript_Update(struct LEEntity* self, struct LevelData* level, float 
 // ============================================================================
 
 void OscillatorScript_Init(struct LEEntity* self, struct LevelData* level) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
@@ -78,7 +78,7 @@ void OscillatorScript_Init(struct LEEntity* self, struct LevelData* level) {
 }
 
 void OscillatorScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
@@ -106,7 +106,7 @@ void OscillatorScript_Update(struct LEEntity* self, struct LevelData* level, flo
 // ============================================================================
 
 void PlayerScript_Init(struct LEEntity* self, struct LevelData* level) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     
     if (!script || script->instance_count == 0) return;
@@ -124,7 +124,7 @@ void PlayerScript_Init(struct LEEntity* self, struct LevelData* level) {
 }
 
 void PlayerScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
@@ -192,7 +192,7 @@ void PlayerScript_Update(struct LEEntity* self, struct LevelData* level, float d
 // ============================================================================
 
 void LookAtScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     

@@ -258,8 +258,11 @@ void SelectEntity(struct LEEntityHandle handle) {
     g_editor_state.multi_selection[0] = handle;
     g_editor_state.multi_select_count = 1;
     
-    if (handle.id != 0) {
-        LOG_SYSTEM("Selected entity %d\n", handle.id);
+    if (handle.index >= 0) {
+        struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, handle);
+        if (entity) {
+            LOG_SYSTEM("Selected entity %d (index=%d)\n", entity->id, handle.index);
+        }
     }
 }
 
@@ -292,14 +295,14 @@ void DeselectAll(void) {
 }
 
 void AddToSelection(struct LEEntityHandle handle) {
-    if (handle.id == 0) return;
+    if (handle.index < 0) return;
     if (IsEntitySelected(handle)) return;
     
     if (g_editor_state.multi_select_count < MAX_MULTI_SELECT) {
         g_editor_state.multi_selection[g_editor_state.multi_select_count++] = handle;
         
         // Set as primary if first selection
-        if (g_editor_state.selected.id == 0) {
+        if (g_editor_state.selected.index < 0) {
             g_editor_state.selected = handle;
         }
     }
@@ -434,7 +437,7 @@ void EditorDeleteSelected(void) {
 
 void EditorDuplicateSelected(void) {
     if (!g_editor_state.level) return;
-    if (g_editor_state.selected.id == 0) return;
+    if (g_editor_state.selected.index < 0) return;
     
     struct LEEntity* source = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
     if (!source) return;

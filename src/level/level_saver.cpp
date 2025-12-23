@@ -329,7 +329,7 @@ int SaveLevel(struct LevelData* level, const char* path) {
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
         struct LEEntity* entity = &level->entity_table.entities[i];
         if (entity->id != 0) {
-            struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
+            struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
             cJSON* entity_json = SerializeEntity(level, entity, handle);
             if (entity_json) {
                 cJSON_AddItemToArray(entities, entity_json);

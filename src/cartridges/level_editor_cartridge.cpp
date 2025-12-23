@@ -436,7 +436,7 @@ void LevelEditorCartridgeInput(void) {
         }
         
         // Transform selected entities with arrow keys
-        if (!ImGui::GetIO().WantCaptureKeyboard && g_editor_state.selected.id != 0) {
+        if (!ImGui::GetIO().WantCaptureKeyboard && g_editor_state.selected.index >= 0) {
             float move_speed = 0.1f;
             if (glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) {
                 move_speed = 1.0f;

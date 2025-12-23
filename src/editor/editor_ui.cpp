@@ -660,10 +660,10 @@ void RenderEditorMenuBar(void) {
                 Redo();
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Delete", "Del", false, g_editor_state.selected.id != 0)) {
+            if (ImGui::MenuItem("Delete", "Del", false, g_editor_state.selected.index >= 0)) {
                 EditorDeleteSelected();
             }
-            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, g_editor_state.selected.id != 0)) {
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, g_editor_state.selected.index >= 0)) {
                 EditorDuplicateSelected();
             }
             ImGui::EndMenu();
@@ -901,7 +901,7 @@ void RenderEntityListPanel(void) {
                 }
                 
                 // Create handle
-                struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
+                struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
                 
                 // Display entity
                 char label[128];
@@ -944,7 +944,7 @@ void RenderPropertyPanel(void) {
             return;
         }
         
-        if (g_editor_state.selected.id == 0) {
+        if (g_editor_state.selected.index < 0) {
             ImGui::Text("No entity selected");
             ImGui::End();
             return;
@@ -999,10 +999,10 @@ void RenderPropertyPanel(void) {
                     transform->rotation[2] * RAD_TO_DEG
                 };
 
-                static struct LEEntityHandle last_rotation_entity = {0};
+                static struct LEEntityHandle last_rotation_entity = {-1, 0};
                 static float world_deg_cache[3] = {0.0f, 0.0f, 0.0f};
 
-                if (last_rotation_entity.id != g_editor_state.selected.id ||
+                if (last_rotation_entity.index != g_editor_state.selected.index ||
                     last_rotation_entity.generation != g_editor_state.selected.generation) {
                     world_deg_cache[0] = local_deg[0];
                     world_deg_cache[1] = local_deg[1];
@@ -1859,7 +1859,7 @@ void RenderDebugPanel(void) {
 
             // Level camera info
             ImGui::Text("Level Camera:");
-            if (g_camera_system.active_camera.id != 0 && g_editor_state.level) {
+            if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
                 struct LEEntity* cam_entity = GetLEEntity(&g_editor_state.level->entity_table, g_camera_system.active_camera);
                 if (cam_entity) {
                     ImGui::Text("  Entity: %s", cam_entity->name);
@@ -1880,7 +1880,7 @@ void RenderDebugPanel(void) {
                 UseEditorCamera(use_editor ? 1 : 0);
             }
 
-            if (ImGui::Button("Go To Level Camera") && g_camera_system.active_camera.id != 0 && g_editor_state.level) {
+            if (ImGui::Button("Go To Level Camera") && g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
                 struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
                                                                           &g_editor_state.level->components,
                                                                           g_camera_system.active_camera);
@@ -1902,7 +1902,7 @@ void RenderDebugPanel(void) {
                 ImGui::Text("With Render Component: %d", render_count);
 
                 // Selected entity info
-                if (g_editor_state.selected.id != 0) {
+                if (g_editor_state.selected.index >= 0) {
                     ImGui::Separator();
                     ImGui::Text("Selected Entity:");
 

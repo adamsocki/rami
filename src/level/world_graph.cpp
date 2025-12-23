@@ -341,7 +341,7 @@ struct LEEntityHandle FindSpawnPoint(struct LevelData* level, const char* spawn_
         struct SpawnPointComponent* spawn = &components->spawn_points[spawn_idx];
         
         if (spawn->header.enabled && strcmp(spawn->spawn_tag, spawn_tag) == 0) {
-            return MakeLEEntityHandle(entity->id, entity->generation);
+            return MakeLEEntityHandle(entity->index, entity->generation);
         }
     }
     
