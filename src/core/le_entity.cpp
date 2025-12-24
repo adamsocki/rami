@@ -214,6 +214,10 @@ struct LEEntity* GetLEEntity(struct LEEntityTable* table, struct LEEntityHandle 
 
     // Validate entity is active and generation matches
     if (entity->id == 0 || entity->generation != handle.generation) {
+        if (entity->id != 0 && entity->generation != handle.generation) {
+             LOG_ERROR("GetLEEntity: Generation mismatch at index %d (handle: %d, entity: %d)\n",
+                       handle.index, handle.generation, entity->generation);
+        }
         return NULL;
     }
 
@@ -241,10 +245,10 @@ int FindLEEntitiesByTag(struct LEEntityTable* table, const char* tag, struct LEE
     
     int count = 0;
     for (int i = 0; i < MAX_LE_ENTITIES && count < max_handles; i++) {
-        if (table->entities[i].id != 0 && 
+        if (table->entities[i].id != 0 &&
             strcmp(table->entities[i].tag, tag) == 0) {
             out_handles[count++] = MakeLEEntityHandle(
-                table->entities[i].id, 
+                i,  // Use array index, not entity ID
                 table->entities[i].generation
             );
         }
@@ -254,13 +258,13 @@ int FindLEEntitiesByTag(struct LEEntityTable* table, const char* tag, struct LEE
 
 int FindLEEntitiesByRole(struct LEEntityTable* table, enum EntityRole role, struct LEEntityHandle* out_handles, int max_handles) {
     if (!table || !out_handles || max_handles <= 0) return 0;
-    
+
     int count = 0;
     for (int i = 0; i < MAX_LE_ENTITIES && count < max_handles; i++) {
-        if (table->entities[i].id != 0 && 
+        if (table->entities[i].id != 0 &&
             table->entities[i].role == role) {
             out_handles[count++] = MakeLEEntityHandle(
-                table->entities[i].id, 
+                i,  // Use array index, not entity ID
                 table->entities[i].generation
             );
         }
@@ -459,11 +463,11 @@ struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct 
 
 void IterateLEEntities(struct LEEntityTable* table, LEEntityIterFunc callback, void* user_data) {
     if (!table || !callback) return;
-    
+
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
         if (table->entities[i].id != 0) {
             struct LEEntityHandle handle = MakeLEEntityHandle(
-                table->entities[i].id,
+                i,  // Use array index, not entity ID
                 table->entities[i].generation
             );
             callback(&table->entities[i], handle, user_data);
@@ -471,15 +475,15 @@ void IterateLEEntities(struct LEEntityTable* table, LEEntityIterFunc callback, v
     }
 }
 
-void IterateLEEntitiesWithComponent(struct LEEntityTable* table, enum ComponentType component, 
+void IterateLEEntitiesWithComponent(struct LEEntityTable* table, enum ComponentType component,
                                     LEEntityIterFunc callback, void* user_data) {
     if (!table || !callback) return;
-    
+
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
-        if (table->entities[i].id != 0 && 
+        if (table->entities[i].id != 0 &&
             (table->entities[i].component_mask & component)) {
             struct LEEntityHandle handle = MakeLEEntityHandle(
-                table->entities[i].id,
+                i,  // Use array index, not entity ID
                 table->entities[i].generation
             );
             callback(&table->entities[i], handle, user_data);

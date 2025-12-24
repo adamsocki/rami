@@ -1,4 +1,6 @@
 #include "component.h"
+#include "entity_reference.h"
+#include "../scripts/script_registry.h"
 #include "../log.h"
 #include <string.h>
 #include <cstdlib>
@@ -98,7 +100,7 @@ void InitScriptComponent(struct ScriptComponent* comp) {
 // Add a script instance to a script component
 struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name) {
     if (!comp || !script_name) return NULL;
-    
+
     // Check if we need to grow the array
     if (comp->instance_count >= comp->instance_capacity) {
         int new_capacity = comp->instance_capacity == 0 ? 4 : comp->instance_capacity * 2;
@@ -112,15 +114,41 @@ struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const cha
         comp->instances = new_instances;
         comp->instance_capacity = new_capacity;
     }
-    
+
     // Initialize the new instance
     struct ScriptInstance* instance = &comp->instances[comp->instance_count];
     memset(instance, 0, sizeof(struct ScriptInstance));
     strncpy(instance->script_name, script_name, sizeof(instance->script_name) - 1);
     instance->script_name[sizeof(instance->script_name) - 1] = '\0';
-    instance->param_count = 0;
     instance->script_data = NULL;
-    
+
+    // Initialize parameters based on script info
+    struct ScriptInfo* info = FindScript(script_name);
+    if (info) {
+        int param_idx = 0;
+        for (int i = 0; i < info->param_count && param_idx < 16; i++) {
+            struct ScriptParamDef* param_def = &info->params[i];
+
+            if (param_def->type >= ParamType_EntityRef) {
+                // Entity reference type - encode "none" reference (uses 2 param slots)
+                struct EntityReference none_ref = CreateEntityReferenceNone();
+                EncodeEntityReferenceInParams(instance, param_idx, &none_ref);
+                param_idx += 2;
+            } else if (param_def->type == ParamType_Vec3) {
+                // Vec3 uses 3 param slots
+                instance->params[param_idx++] = param_def->default_value;
+                instance->params[param_idx++] = param_def->default_value;
+                instance->params[param_idx++] = param_def->default_value;
+            } else {
+                // Regular parameter uses 1 slot
+                instance->params[param_idx++] = param_def->default_value;
+            }
+        }
+        instance->param_count = param_idx;
+    } else {
+        instance->param_count = 0;
+    }
+
     comp->instance_count++;
     return instance;
 }

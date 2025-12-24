@@ -425,10 +425,22 @@ struct LEEntityHandle EditorCreateTransitionEntity(const char* name, const char*
 void EditorDeleteSelected(void) {
     if (!g_editor_state.level) return;
     
+    LOG_SYSTEM("EditorDeleteSelected: count=%d\n", g_editor_state.multi_select_count);
+
     // Delete all selected entities (record for undo first)
     for (int i = g_editor_state.multi_select_count - 1; i >= 0; i--) {
-        RecordDeleteEntity(g_editor_state.multi_selection[i]);
-        DestroyLevelEntity(g_editor_state.level, g_editor_state.multi_selection[i]);
+        struct LEEntityHandle handle = g_editor_state.multi_selection[i];
+        struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, handle);
+        
+        if (entity) {
+            LOG_SYSTEM("Deleting selected entity: %s (id=%d, index=%d, gen=%d)\n",
+                       entity->name, entity->id, handle.index, handle.generation);
+            RecordDeleteEntity(handle);
+            DestroyLevelEntity(g_editor_state.level, handle);
+        } else {
+            LOG_ERROR("Attempted to delete invalid handle at selection index %d (index=%d, gen=%d)\n",
+                      i, handle.index, handle.generation);
+        }
     }
     
     DeselectAll();

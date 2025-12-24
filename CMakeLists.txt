@@ -29,6 +29,7 @@ set(CORE_SOURCES
     src/core/game_manager.cpp
     src/core/component.cpp
     src/core/le_entity.cpp
+    src/core/entity_reference.cpp
     src/core/event.cpp
     src/core/model_cache.cpp
 )
@@ -47,6 +48,7 @@ set(SYSTEM_SOURCES
 set(SCRIPT_CORE_SOURCES
     src/scripts/script_registry.cpp
     src/scripts/script_library.cpp
+    src/scripts/script_entity_ref.cpp
 )
 
 # Script sources (Game - Implementations)
@@ -68,6 +70,7 @@ set(EDITOR_SOURCES
     src/editor/asset_browser.cpp
     src/editor/undo_redo.cpp
     src/editor/debug_render.cpp
+    src/editor/entity_picker.cpp
 )
 
 # Level sources
@@ -76,6 +79,7 @@ set(LEVEL_SOURCES
     src/level/level_loader.cpp
     src/level/level_saver.cpp
     src/level/world_graph.cpp
+    src/level/entity_reference_serializer.cpp
 )
 
 # Project sources

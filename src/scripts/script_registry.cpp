@@ -1,4 +1,5 @@
 #include "script_registry.h"
+#include "../core/entity_reference.h"
 #include "../log.h"
 #include <string.h>
 #include <stdlib.h>
@@ -143,10 +144,10 @@ void AddScriptParamBool(struct ScriptInfo* info, const char* name, int default_v
 
 void AddScriptParamVec3(struct ScriptInfo* info, const char* name, const char* desc) {
     if (!info || info->param_count >= MAX_SCRIPT_PARAMS) return;
-    
+
     // Vec3 takes 3 consecutive param slots
     if (info->param_count + 3 > MAX_SCRIPT_PARAMS) return;
-    
+
     struct ScriptParamDef* param = &info->params[info->param_count++];
     strncpy(param->name, name, PARAM_NAME_LEN - 1);
     param->type = ParamType_Vec3;
@@ -154,9 +155,44 @@ void AddScriptParamVec3(struct ScriptInfo* info, const char* name, const char* d
     if (desc) {
         strncpy(param->description, desc, sizeof(param->description) - 1);
     }
-    
+
     // Reserve next 2 slots for Y and Z (internally)
     info->param_count += 2;
+}
+
+void AddScriptParamEntityRef(struct ScriptInfo* info, const char* name, enum ComponentType component_filter, int allow_none, const char* desc) {
+    if (!info || info->param_count >= MAX_SCRIPT_PARAMS) return;
+
+    // Entity reference takes 2 consecutive param slots (index + generation)
+    if (info->param_count + 2 > MAX_SCRIPT_PARAMS) return;
+
+    struct ScriptParamDef* param = &info->params[info->param_count++];
+    strncpy(param->name, name, PARAM_NAME_LEN - 1);
+    param->name[PARAM_NAME_LEN - 1] = '\0';
+
+    // Determine param type based on component filter
+    switch (component_filter) {
+        case Component_Transform:  param->type = ParamType_EntityRefTransform; break;
+        case Component_Render:     param->type = ParamType_EntityRefRender; break;
+        case Component_Script:     param->type = ParamType_EntityRefScript; break;
+        case Component_Collider:   param->type = ParamType_EntityRefCollider; break;
+        case Component_Camera:     param->type = ParamType_EntityRefCamera; break;
+        default:                   param->type = ParamType_EntityRef; break;
+    }
+
+    param->component_filter = component_filter;
+    param->allow_none = allow_none;
+    param->default_value = 0.0f;  // Not used for entity refs
+    param->min_value = 0.0f;
+    param->max_value = 0.0f;
+
+    if (desc) {
+        strncpy(param->description, desc, sizeof(param->description) - 1);
+        param->description[sizeof(param->description) - 1] = '\0';
+    }
+
+    // Reserve next slot for generation (internally)
+    info->param_count += 1;
 }
 
 // Legacy functions for backward compatibility (work with first instance)
@@ -329,4 +365,30 @@ void FreeInstanceData(struct ScriptInstance* instance) {
         free(instance->script_data);
         instance->script_data = NULL;
     }
+}
+
+// Entity reference encoding/decoding (uses 2 param slots: index + generation)
+void EncodeEntityReferenceInParams(struct ScriptInstance* instance, int param_index, const struct EntityReference* ref) {
+    if (!instance || !ref || param_index < 0 || param_index + 1 >= MAX_SCRIPT_PARAMS) {
+        return;
+    }
+
+    // Store index and generation as floats
+    instance->params[param_index] = (float)ref->handle.index;
+    instance->params[param_index + 1] = (float)ref->handle.generation;
+}
+
+struct EntityReference DecodeEntityReferenceFromParams(const struct ScriptInstance* instance, int param_index, enum ComponentType component_filter) {
+    struct EntityReference ref = CreateEntityReferenceNone();
+
+    if (!instance || param_index < 0 || param_index + 1 >= MAX_SCRIPT_PARAMS) {
+        return ref;
+    }
+
+    // Decode index and generation from floats
+    ref.handle.index = (int32_t)instance->params[param_index];
+    ref.handle.generation = (int32_t)instance->params[param_index + 1];
+    ref.component_filter = component_filter;
+
+    return ref;
 }

@@ -276,7 +276,7 @@ void Mat4Perspective(float fov_radians, float aspect, float near, float far, mat
     float tan_half_fov = tanf(fov_radians / 2.0f);
 
     result[0] = 1.0f / (aspect * tan_half_fov);
-    result[5] = 1.0f / tan_half_fov;
+    result[5] = -1.0f / tan_half_fov;  // Negative for Vulkan's Y-down NDC
     result[10] = -(far + near) / (far - near);
     result[11] = -1.0f;
     result[14] = -(2.0f * far * near) / (far - near);
@@ -286,7 +286,7 @@ void Mat4Orthographic(float left, float right, float bottom, float top, float ne
     Mat4Identity(result);
 
     result[0] = 2.0f / (right - left);
-    result[5] = 2.0f / (top - bottom);
+    result[5] = -2.0f / (top - bottom);  // Negative for Vulkan's Y-down NDC
     result[10] = -2.0f / (far - near);
     result[12] = -(right + left) / (right - left);
     result[13] = -(top + bottom) / (top - bottom);

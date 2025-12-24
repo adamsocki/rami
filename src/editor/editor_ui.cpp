@@ -2,9 +2,11 @@
 #include "asset_browser.h"
 #include "undo_redo.h"
 #include "script_watcher.h"
+#include "entity_picker.h"
 #include "../log.h"
 #include "../scripts/script_registry.h"
 #include "../scripts/script_library.h"
+#include "../scripts/script_entity_ref.h"
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../vulkan.h"
@@ -542,6 +544,11 @@ void RenderEditorUI(void) {
 
     if (s_show_debug_panel) {
         RenderDebugPanel();
+    }
+
+    // Render entity picker popup (if open)
+    if (g_editor_state.level) {
+        RenderEntityPickerPopup(g_editor_state.level);
     }
 
     SyncIntState();
@@ -1427,6 +1434,30 @@ void RenderPropertyPanel(void) {
                                             changed = true;
                                         }
                                         param_idx += 3;
+                                        break;
+                                    }
+                                    case ParamType_EntityRef:
+                                    case ParamType_EntityRefTransform:
+                                    case ParamType_EntityRefRender:
+                                    case ParamType_EntityRefScript:
+                                    case ParamType_EntityRefCollider:
+                                    case ParamType_EntityRefCamera: {
+                                        // Decode entity reference from params
+                                        struct EntityReference ref = DecodeEntityReferenceFromParams(
+                                            instance, param_idx, param_def->component_filter);
+
+                                        // Render entity reference field (opens picker on click)
+                                        if (g_editor_state.level && RenderEntityReferenceField(g_editor_state.level,
+                                                                                               param_def->name,
+                                                                                               &ref,
+                                                                                               param_def->component_filter,
+                                                                                               param_def->allow_none)) {
+                                            // Reference was modified - re-encode into params
+                                            EncodeEntityReferenceInParams(instance, param_idx, &ref);
+                                            changed = true;
+                                        }
+
+                                        param_idx += 2;  // Entity refs use 2 param slots
                                         break;
                                     }
                                     default:

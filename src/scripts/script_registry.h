@@ -3,6 +3,7 @@
 
 #include "../core/le_entity.h"
 #include "../core/component.h"
+#include "../core/entity_reference.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -49,7 +50,14 @@ enum ScriptParamType {
     ParamType_Bool,
     ParamType_Vec3,
     ParamType_String,
-    ParamType_EntityRef
+
+    // Entity reference types
+    ParamType_EntityRef,           // Any entity
+    ParamType_EntityRefTransform,  // Entity with Transform
+    ParamType_EntityRefRender,     // Entity with Render component
+    ParamType_EntityRefScript,     // Entity with Script component
+    ParamType_EntityRefCollider,   // Entity with Collider component
+    ParamType_EntityRefCamera      // Entity with Camera component
 };
 
 // Script parameter definition for editor
@@ -60,6 +68,10 @@ struct ScriptParamDef {
     float min_value;             // For numeric types
     float max_value;             // For numeric types
     char description[64];        // Tooltip for editor
+
+    // Entity reference fields
+    enum ComponentType component_filter;  // Required component for ref types
+    int allow_none;                       // Allow "None" selection
 };
 
 // Script info - defines a script type
@@ -127,6 +139,7 @@ void AddScriptParamFloat(struct ScriptInfo* info, const char* name, float defaul
 void AddScriptParamInt(struct ScriptInfo* info, const char* name, int default_val, int min_val, int max_val, const char* desc);
 void AddScriptParamBool(struct ScriptInfo* info, const char* name, int default_val, const char* desc);
 void AddScriptParamVec3(struct ScriptInfo* info, const char* name, const char* desc);
+void AddScriptParamEntityRef(struct ScriptInfo* info, const char* name, enum ComponentType component_filter, int allow_none, const char* desc);
 
 // Get parameter value from script component (legacy - works with first instance)
 float GetScriptParamFloat(struct ScriptComponent* script, int param_index);
@@ -143,6 +156,10 @@ int GetInstanceParamBool(struct ScriptInstance* instance, int param_index);
 void GetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float* out_vec);
 void SetInstanceParamFloat(struct ScriptInstance* instance, int param_index, float value);
 void SetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float x, float y, float z);
+
+// Entity reference encoding/decoding (uses 2 param slots)
+void EncodeEntityReferenceInParams(struct ScriptInstance* instance, int param_index, const struct EntityReference* ref);
+struct EntityReference DecodeEntityReferenceFromParams(const struct ScriptInstance* instance, int param_index, enum ComponentType component_filter);
 
 // Allocate script runtime data
 void* AllocateScriptData(struct ScriptComponent* script, struct ScriptInfo* info);

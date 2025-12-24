@@ -19,6 +19,7 @@
 #include "../editor/editor_ui.h"
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
+#include "../editor/entity_picker.h"
 #include "../platform/file_dialog.h"
 #include "../vulkan.h"
 #include "../../external/imgui/imgui.h"
@@ -166,7 +167,10 @@ void LevelEditorCartridgeInit(void) {
     InitEditorState();
     g_editor_state.level = &state->levelData;
     g_editor_state.project = &state->projectData;
-    
+
+    // Initialize entity picker
+    InitEntityPicker();
+
     // Initialize asset browser
     InitAssetBrowser();
     
