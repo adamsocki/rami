@@ -1,6 +1,7 @@
 #include "editor_state.h"
 #include "undo_redo.h"
 #include "script_watcher.h"
+#include "../core/entity_hierarchy.h"
 #include "../log.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
@@ -424,17 +425,41 @@ struct LEEntityHandle EditorCreateTransitionEntity(const char* name, const char*
 
 void EditorDeleteSelected(void) {
     if (!g_editor_state.level) return;
-    
+
     LOG_SYSTEM("EditorDeleteSelected: count=%d\n", g_editor_state.multi_select_count);
 
     // Delete all selected entities (record for undo first)
     for (int i = g_editor_state.multi_select_count - 1; i >= 0; i--) {
         struct LEEntityHandle handle = g_editor_state.multi_selection[i];
         struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, handle);
-        
+
         if (entity) {
             LOG_SYSTEM("Deleting selected entity: %s (id=%d, index=%d, gen=%d)\n",
                        entity->name, entity->id, handle.index, handle.generation);
+
+            // Reparent children to grandparent before deletion
+            struct LEEntityHandle grandparent_handle = GetEntityParent(&g_editor_state.level->entity_table, handle);
+
+            // Collect all children
+            struct LEEntityHandle children[MAX_LE_ENTITIES];
+            int child_count = 0;
+            struct LEEntityHandle child = GetFirstChild(&g_editor_state.level->entity_table, handle);
+            while (IsValidLEHandle(&g_editor_state.level->entity_table, child) && child_count < MAX_LE_ENTITIES) {
+                children[child_count++] = child;
+                child = GetNextSibling(&g_editor_state.level->entity_table, child);
+            }
+
+            // Reparent each child to the grandparent
+            for (int j = 0; j < child_count; j++) {
+                if (IsValidLEHandle(&g_editor_state.level->entity_table, grandparent_handle)) {
+                    LOG_SYSTEM("Reparenting child to grandparent during deletion\n");
+                    SetEntityParent(g_editor_state.level, children[j], grandparent_handle);
+                } else {
+                    LOG_SYSTEM("Making child root-level during deletion\n");
+                    ClearEntityParent(g_editor_state.level, children[j]);
+                }
+            }
+
             RecordDeleteEntity(handle);
             DestroyLevelEntity(g_editor_state.level, handle);
         } else {
@@ -442,7 +467,7 @@ void EditorDeleteSelected(void) {
                       i, handle.index, handle.generation);
         }
     }
-    
+
     DeselectAll();
     MarkLevelDirty();
 }

@@ -20,7 +20,8 @@ enum UndoActionType {
     UndoAction_DeleteEntity,     // Entity was deleted
     UndoAction_AddComponent,     // Component was added
     UndoAction_RemoveComponent,  // Component was removed
-    UndoAction_PropertyChange    // Generic property change
+    UndoAction_PropertyChange,   // Generic property change
+    UndoAction_Reparent          // Entity parent changed
 };
 
 // Stored transform data for undo
@@ -37,13 +38,21 @@ struct UndoEntityData {
     enum EntityRole role;
     int component_mask;
     int persistent;
-    
+
     // Component data
     struct TransformComponent transform;
     struct LERenderComponent render;
     struct ScriptComponent script;
     struct ColliderComponent collider;
     struct CameraComponent camera;
+};
+
+// Stored reparent data for undo
+struct UndoReparentData {
+    int old_parent_id;           // -1 if no parent
+    int new_parent_id;           // -1 if no parent
+    float old_local_transform[9];  // pos[3], rot[3], scale[3]
+    float new_local_transform[9];
 };
 
 // Single undo action entry
@@ -58,13 +67,15 @@ struct UndoAction {
     union {
         struct UndoTransformData transforms[MAX_AFFECTED_ENTITIES];
         struct UndoEntityData entity_data;
+        struct UndoReparentData reparent_data;
         enum ComponentType component_type;
     } before;
-    
+
     // After state (for redo)
     union {
         struct UndoTransformData transforms[MAX_AFFECTED_ENTITIES];
         struct UndoEntityData entity_data;
+        struct UndoReparentData reparent_data;
         enum ComponentType component_type;
     } after;
     
@@ -120,6 +131,9 @@ void RecordAddComponent(struct LEEntityHandle handle, enum ComponentType type);
 
 // Record component remove (call before removing)
 void RecordRemoveComponent(struct LEEntityHandle handle, enum ComponentType type);
+
+// Record entity reparenting (call before reparenting)
+void RecordReparentEntity(struct LEEntityHandle child, struct LEEntityHandle new_parent);
 
 // ============================================================================
 // Undo/Redo Execution

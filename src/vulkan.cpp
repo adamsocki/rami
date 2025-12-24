@@ -21,6 +21,7 @@
 #include "systems/camera_system.h"
 #include "systems/light_system.h"
 #include "core/model_cache.h"
+#include "core/entity_hierarchy.h"
 #include "../external/stb_image.h"
 
 // Cube vertices with position, normal, tangent, UV, and color
@@ -3190,13 +3191,21 @@ static void collect_le_entity_instance(struct LEEntity* entity, struct LEEntityH
     if (!render->header.enabled || !render->visible) return;
 
     mat4 entity_model;
-    Mat4Identity(entity_model);
-    Mat4Translate(entity_model, transform->position[0], transform->position[1], transform->position[2]);
-    // Apply Euler rotations around world axes (Z, Y, X order).
-    Mat4RotateZ(entity_model, transform->rotation[2]);
-    Mat4RotateY(entity_model, transform->rotation[1]);
-    Mat4RotateX(entity_model, transform->rotation[0]);
-    Mat4Scale(entity_model, transform->scale[0], transform->scale[1], transform->scale[2]);
+    // Use world matrix from hierarchy component if available
+    struct HierarchyComponent* hier = GetLEHierarchy(&level->entity_table, &level->components, handle);
+    if (hier && !hier->dirty) {
+        // Copy world matrix directly from hierarchy component
+        memcpy(entity_model, hier->world_matrix, sizeof(mat4));
+    } else {
+        // Fallback: compute from local transform (for entities without hierarchy or dirty transforms)
+        Mat4Identity(entity_model);
+        Mat4Translate(entity_model, transform->position[0], transform->position[1], transform->position[2]);
+        // Apply Euler rotations around world axes (Z, Y, X order).
+        Mat4RotateZ(entity_model, transform->rotation[2]);
+        Mat4RotateY(entity_model, transform->rotation[1]);
+        Mat4RotateX(entity_model, transform->rotation[0]);
+        Mat4Scale(entity_model, transform->scale[0], transform->scale[1], transform->scale[2]);
+    }
 
     if (render->model_path[0] != '\0') {
         const struct ModelDrawItem* items = NULL;
@@ -3320,6 +3329,8 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
     BeginInstanceBatch();
     IterateAllEntities(&rami->entityManager, collect_entity_instance, NULL);
     if (g_editor_state.level) {
+        // Update all dirty hierarchy transforms before rendering
+        UpdateAllDirtyTransforms(g_editor_state.level);
         IterateLEEntitiesWithComponent(&g_editor_state.level->entity_table, Component_Render,
                                        collect_le_entity_instance, g_editor_state.level);
     }

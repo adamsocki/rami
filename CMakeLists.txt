@@ -30,6 +30,7 @@ set(CORE_SOURCES
     src/core/component.cpp
     src/core/le_entity.cpp
     src/core/entity_reference.cpp
+    src/core/entity_hierarchy.cpp
     src/core/event.cpp
     src/core/model_cache.cpp
 )

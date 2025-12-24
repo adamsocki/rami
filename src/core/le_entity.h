@@ -39,6 +39,15 @@ struct LEEntity {
     int component_indices[Component_Count];  // Index into each component array
     int active;                              // Entity is active/enabled
     int persistent;                          // Survives level transitions
+
+    // Hierarchy
+    int32_t parent_index;           // -1 = no parent
+    int32_t parent_generation;      // For handle validation
+    int32_t first_child_index;      // First child in linked list (-1 = none)
+    int32_t next_sibling_index;     // Next sibling (-1 = none)
+    int32_t prev_sibling_index;     // For O(1) removal
+    int32_t child_count;
+    int32_t hierarchy_depth;        // 0 = root
 };
 
 // Entity table for managing all entities
@@ -90,6 +99,7 @@ struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct Componen
 struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
+struct HierarchyComponent* GetLEHierarchy(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 
 // Role compatibility check
 int IsComponentValidForRole(enum EntityRole role, enum ComponentType component);

@@ -287,7 +287,16 @@ static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, 
     if (entity->persistent) {
         cJSON_AddBoolToObject(json, "persistent", 1);
     }
-    
+
+    // Serialize parent reference (hierarchy)
+    if (entity->parent_index >= 0) {
+        struct LEEntityHandle parent_handle = MakeLEEntityHandle(entity->parent_index, entity->parent_generation);
+        struct LEEntity* parent = GetLEEntity(&level->entity_table, parent_handle);
+        if (parent) {
+            cJSON_AddStringToObject(json, "parent", parent->name);
+        }
+    }
+
     // Serialize components
     cJSON* components = cJSON_CreateObject();
     

@@ -3,6 +3,7 @@
 #include "../../external/cjson/cJSON.h"
 #include "entity_reference_serializer.h"
 #include "../scripts/script_registry.h"
+#include "../core/entity_hierarchy.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -322,6 +323,15 @@ static void ParseBackgroundComponent(cJSON* json, struct BackgroundComponent* co
     }
 }
 
+// Temporary structure for storing parent names during loading
+#define MAX_PARENT_REFS 1024
+struct ParentRef {
+    char child_name[ENTITY_NAME_LEN];
+    char parent_name[ENTITY_NAME_LEN];
+};
+static struct ParentRef g_parent_refs[MAX_PARENT_REFS];
+static int g_parent_ref_count = 0;
+
 // Parse entity from JSON
 static void ParseEntity(struct LevelData* level, cJSON* json) {
     if (!level || !json) return;
@@ -330,10 +340,12 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
     cJSON* tag_obj = cJSON_GetObjectItem(json, "tag");
     cJSON* role_obj = cJSON_GetObjectItem(json, "role");
     cJSON* persistent = cJSON_GetObjectItem(json, "persistent");
+    cJSON* parent_obj = cJSON_GetObjectItem(json, "parent");
     cJSON* components = cJSON_GetObjectItem(json, "components");
-    
+
     const char* name = name_obj && cJSON_IsString(name_obj) ? name_obj->valuestring : NULL;
     const char* tag = tag_obj && cJSON_IsString(tag_obj) ? tag_obj->valuestring : NULL;
+    const char* parent_name = parent_obj && cJSON_IsString(parent_obj) ? parent_obj->valuestring : NULL;
     enum EntityRole role = role_obj && cJSON_IsString(role_obj) ? ParseRole(role_obj->valuestring) : Role_Prop;
     
     // Create entity
@@ -352,7 +364,20 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
     if (persistent && cJSON_IsBool(persistent) && cJSON_IsTrue(persistent)) {
         SetLEEntityPersistent(&level->entity_table, handle, 1);
     }
-    
+
+    // Store parent reference for second pass
+    if (parent_name && parent_name[0] != '\0' && name && name[0] != '\0') {
+        if (g_parent_ref_count < MAX_PARENT_REFS) {
+            strncpy(g_parent_refs[g_parent_ref_count].child_name, name, ENTITY_NAME_LEN - 1);
+            g_parent_refs[g_parent_ref_count].child_name[ENTITY_NAME_LEN - 1] = '\0';
+            strncpy(g_parent_refs[g_parent_ref_count].parent_name, parent_name, ENTITY_NAME_LEN - 1);
+            g_parent_refs[g_parent_ref_count].parent_name[ENTITY_NAME_LEN - 1] = '\0';
+            g_parent_ref_count++;
+        } else {
+            LOG_ERROR("Too many parent references during level load (max %d)\n", MAX_PARENT_REFS);
+        }
+    }
+
     // Parse components
     if (components) {
         // Transform
@@ -458,8 +483,11 @@ int LoadLevel(struct LevelData* level, const char* path) {
     if (background && cJSON_IsObject(background)) {
         ParseBackgroundComponent(background, &level->components.background);
     }
-    
-    // Parse entities
+
+    // Initialize parent reference tracking
+    g_parent_ref_count = 0;
+
+    // PASS 1: Parse entities (creates entities and stores parent names)
     cJSON* entities = cJSON_GetObjectItem(root, "entities");
     if (entities && cJSON_IsArray(entities)) {
         int count = cJSON_GetArraySize(entities);
@@ -468,7 +496,47 @@ int LoadLevel(struct LevelData* level, const char* path) {
             ParseEntity(level, entity);
         }
     }
-    
+
+    // PASS 2: Resolve parent references by name and set hierarchy
+    for (int i = 0; i < g_parent_ref_count; i++) {
+        struct ParentRef* ref = &g_parent_refs[i];
+
+        // Find child entity by name
+        struct LEEntityHandle child_handle = {-1, 0};
+        for (int j = 0; j < MAX_LE_ENTITIES; j++) {
+            struct LEEntity* entity = &level->entity_table.entities[j];
+            if (entity->id != 0 && strcmp(entity->name, ref->child_name) == 0) {
+                child_handle = MakeLEEntityHandle(entity->index, entity->generation);
+                break;
+            }
+        }
+
+        // Find parent entity by name
+        struct LEEntityHandle parent_handle = {-1, 0};
+        for (int j = 0; j < MAX_LE_ENTITIES; j++) {
+            struct LEEntity* entity = &level->entity_table.entities[j];
+            if (entity->id != 0 && strcmp(entity->name, ref->parent_name) == 0) {
+                parent_handle = MakeLEEntityHandle(entity->index, entity->generation);
+                break;
+            }
+        }
+
+        // Set parent relationship (use Direct to skip world transform preservation)
+        if (IsValidLEHandle(&level->entity_table, child_handle) &&
+            IsValidLEHandle(&level->entity_table, parent_handle)) {
+            SetEntityParentDirect(&level->entity_table, child_handle, parent_handle);
+        } else {
+            LOG_ERROR("Failed to resolve parent reference: %s -> %s\n",
+                      ref->child_name, ref->parent_name);
+        }
+    }
+
+    // Update all transforms after hierarchy is set
+    UpdateAllDirtyTransforms(level);
+
+    // Clear parent reference tracking
+    g_parent_ref_count = 0;
+
     cJSON_Delete(root);
     
     // Store file path

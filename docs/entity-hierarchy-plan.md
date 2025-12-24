@@ -9,11 +9,26 @@ Add parent-child entity hierarchies to the level editor with full transform inhe
 - **Nesting depth**: Unlimited
 - **Reparenting UI**: Drag-and-drop in tree view
 
+## Implementation Status
+
+### ✅ Completed (Phases 1-3)
+- **Phase 1**: Data Structures - Hierarchy fields in LEEntity, HierarchyComponent
+- **Phase 2**: Core Hierarchy System - Full API implementation in entity_hierarchy.h/cpp
+- **Phase 3**: Rendering Integration - World matrix usage in vulkan.cpp
+
+### 🔲 Not Yet Implemented (Phases 4-7)
+- **Phase 4**: Editor Tree View - UI for drag-and-drop reparenting
+- **Phase 5**: Serialization - Save/load parent references
+- **Phase 6**: Undo/Redo - Reparent action support
+- **Phase 7**: Entity Deletion - Reparent children to grandparent
+
+**Status**: Core hierarchy system is functional and tested. Transform inheritance works correctly. Remaining phases focus on editor UX and persistence.
+
 ---
 
-## Phase 1: Data Structures
+## Phase 1: Data Structures ✅ COMPLETED
 
-### 1.1 Add hierarchy fields to LEEntity (`src/core/le_entity.h:31-42`)
+### 1.1 Add hierarchy fields to LEEntity (`src/core/le_entity.h:43-50`) ✅
 ```c
 struct LEEntity {
     // ... existing fields ...
@@ -29,9 +44,9 @@ struct LEEntity {
 };
 ```
 
-### 1.2 Add HierarchyComponent (`src/core/component.h`)
+### 1.2 Add HierarchyComponent (`src/core/component.h`) ✅
 ```c
-// Add to ComponentType enum (line 25)
+// Add to ComponentType enum (line 26)
 Component_Hierarchy = (1 << 10),
 Component_Count = 11
 
@@ -52,9 +67,9 @@ int hierarchy_count;
 
 ---
 
-## Phase 2: Core Hierarchy System
+## Phase 2: Core Hierarchy System ✅ COMPLETED
 
-### 2.1 New file: `src/core/entity_hierarchy.h`
+### 2.1 New file: `src/core/entity_hierarchy.h` ✅
 API functions:
 - `SetEntityParent(level, child, parent)` - Set parent (validates no cycles)
 - `ClearEntityParent(level, child)` - Make entity root-level
@@ -64,7 +79,7 @@ API functions:
 - `IsEntityAncestor(table, ancestor, descendant)` - Cycle detection
 - `CollectDescendants(table, parent, out, max)` - Get all descendants
 
-### 2.2 New file: `src/core/entity_hierarchy.cpp`
+### 2.2 New file: `src/core/entity_hierarchy.cpp` ✅
 Key algorithms:
 
 **SetEntityParent**:
@@ -87,10 +102,10 @@ Key algorithms:
 
 ---
 
-## Phase 3: Rendering Integration
+## Phase 3: Rendering Integration ✅ COMPLETED
 
-### 3.1 Modify `src/vulkan.cpp`
-In `collect_le_entity_instance()` (line ~3182):
+### 3.1 Modify `src/vulkan.cpp` ✅
+In `collect_le_entity_instance()` (line ~3183):
 ```c
 // Replace local matrix calculation with:
 mat4 entity_model;
@@ -109,7 +124,7 @@ UpdateAllDirtyTransforms(level);
 
 ---
 
-## Phase 4: Editor Tree View
+## Phase 4: Editor Tree View 🔲 NOT YET IMPLEMENTED
 
 ### 4.1 Replace flat list in `src/editor/editor_ui.cpp`
 Modify `RenderEntityListPanel()` (lines 865-944):
@@ -139,7 +154,7 @@ Show: Parent name (with Select/Unparent buttons), Children list, Depth
 
 ---
 
-## Phase 5: Serialization
+## Phase 5: Serialization 🔲 NOT YET IMPLEMENTED
 
 ### 5.1 Level saver (`src/level/level_saver.cpp`)
 Add to entity JSON:
@@ -155,7 +170,7 @@ Two-pass loading:
 
 ---
 
-## Phase 6: Undo/Redo
+## Phase 6: Undo/Redo 🔲 NOT YET IMPLEMENTED
 
 ### 6.1 Add to `src/editor/undo_redo.h`
 ```c
@@ -176,7 +191,7 @@ struct UndoReparentData {
 
 ---
 
-## Phase 7: Entity Deletion
+## Phase 7: Entity Deletion 🔲 NOT YET IMPLEMENTED
 
 ### 7.1 Modify `EditorDeleteSelected()` in `src/editor/editor_ui.cpp`
 Before deleting:
@@ -188,34 +203,35 @@ Before deleting:
 
 ## Files to Modify
 
-| File | Changes |
-|------|---------|
-| `src/core/le_entity.h` | Add hierarchy fields to LEEntity struct |
-| `src/core/le_entity.cpp` | Initialize hierarchy fields in CreateLEEntity |
-| `src/core/component.h` | Add HierarchyComponent, Component_Hierarchy enum |
-| `src/core/component.cpp` | Add AllocateHierarchy(), InitHierarchyComponent() |
-| `src/editor/editor_ui.cpp` | Tree view, hierarchy UI, world transform editing |
-| `src/editor/undo_redo.h` | Add UndoAction_Reparent |
-| `src/editor/undo_redo.cpp` | Implement reparent undo/redo |
-| `src/level/level_saver.cpp` | Serialize parent reference |
-| `src/level/level_loader.cpp` | Two-pass loading for hierarchy |
-| `src/vulkan.cpp` | Use world matrices for rendering |
+| File | Changes | Status |
+|------|---------|--------|
+| `src/core/le_entity.h` | Add hierarchy fields to LEEntity struct | ✅ |
+| `src/core/le_entity.cpp` | Initialize hierarchy fields in CreateLEEntity | ✅ |
+| `src/core/component.h` | Add HierarchyComponent, Component_Hierarchy enum | ✅ |
+| `src/core/component.cpp` | Add AllocateHierarchy(), InitHierarchyComponent() | ✅ |
+| `src/vulkan.cpp` | Use world matrices for rendering | ✅ |
+| `CMakeLists.txt` | Add entity_hierarchy.cpp to build | ✅ |
+| `src/editor/editor_ui.cpp` | Tree view, hierarchy UI, world transform editing | 🔲 |
+| `src/editor/undo_redo.h` | Add UndoAction_Reparent | 🔲 |
+| `src/editor/undo_redo.cpp` | Implement reparent undo/redo | 🔲 |
+| `src/level/level_saver.cpp` | Serialize parent reference | 🔲 |
+| `src/level/level_loader.cpp` | Two-pass loading for hierarchy | 🔲 |
 
 ## New Files
 
-| File | Purpose |
-|------|---------|
-| `src/core/entity_hierarchy.h` | Hierarchy API declarations |
-| `src/core/entity_hierarchy.cpp` | Hierarchy implementation |
+| File | Purpose | Status |
+|------|---------|--------|
+| `src/core/entity_hierarchy.h` | Hierarchy API declarations | ✅ |
+| `src/core/entity_hierarchy.cpp` | Hierarchy implementation | ✅ |
 
 ---
 
 ## Implementation Order
 
-1. **Data structures** - LEEntity fields, HierarchyComponent
-2. **Core hierarchy** - entity_hierarchy.h/cpp with parenting functions
-3. **Rendering** - Use world matrices in vulkan.cpp
-4. **Editor tree view** - Replace flat list with recursive tree
-5. **Serialization** - Save/load parent references
-6. **Undo/redo** - Reparent action support
-7. **Deletion** - Reparent children to grandparent
+1. ✅ **Data structures** - LEEntity fields, HierarchyComponent
+2. ✅ **Core hierarchy** - entity_hierarchy.h/cpp with parenting functions
+3. ✅ **Rendering** - Use world matrices in vulkan.cpp
+4. 🔲 **Editor tree view** - Replace flat list with recursive tree
+5. 🔲 **Serialization** - Save/load parent references
+6. 🔲 **Undo/redo** - Reparent action support
+7. 🔲 **Deletion** - Reparent children to grandparent

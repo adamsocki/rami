@@ -14,6 +14,7 @@
 #include "../imgui_integration.h"
 #include "../platform/file_dialog.h"
 #include "../project/project_manager.h"
+#include "../core/entity_hierarchy.h"
 #include "../../external/imgui/imgui.h"
 #include "../../external/imgui/imgui_internal.h"
 #include <string.h>
@@ -862,6 +863,118 @@ void RenderProjectExplorer(void) {
     ImGui::End();
 }
 
+// Helper: Recursive entity tree node rendering
+static void RenderEntityTreeNode(struct LevelData* level, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(&level->entity_table, handle);
+    if (!entity) return;
+
+    // Apply filter
+    if (g_editor_state.entity_filter[0] != '\0') {
+        if (strstr(entity->name, g_editor_state.entity_filter) == NULL) {
+            return;
+        }
+    }
+
+    if (g_editor_state.filter_by_role && entity->role != g_editor_state.role_filter) {
+        return;
+    }
+
+    // Check if has children
+    struct LEEntityHandle first_child = GetFirstChild(&level->entity_table, handle);
+    int has_children = IsValidLEHandle(&level->entity_table, first_child);
+
+    // Create label
+    char label[128];
+    snprintf(label, sizeof(label), "[%s] %s##%d",
+             GetRoleName(entity->role), entity->name, entity->id);
+
+    // Tree node flags
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (!has_children) {
+        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    }
+    if (IsEntitySelected(handle)) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+
+    // Render tree node
+    bool node_open = ImGui::TreeNodeEx(label, flags);
+
+    // Handle selection
+    if (ImGui::IsItemClicked()) {
+        if (ImGui::GetIO().KeyCtrl) {
+            ToggleSelection(handle);
+        } else {
+            SelectEntity(handle);
+        }
+    }
+
+    // Drag source for reparenting
+    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
+        ImGui::SetDragDropPayload("ENTITY_HANDLE", &handle, sizeof(struct LEEntityHandle));
+        ImGui::Text("Reparent: %s", entity->name);
+        ImGui::EndDragDropSource();
+    }
+
+    // Drop target for reparenting
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_HANDLE")) {
+            struct LEEntityHandle child_handle = *(struct LEEntityHandle*)payload->Data;
+
+            // Validate it's not the same entity and not trying to parent to a descendant
+            if (child_handle.index != handle.index) {
+                if (!IsEntityAncestor(&level->entity_table, child_handle, handle)) {
+                    SetEntityParent(level, child_handle, handle);
+                    MarkLevelDirty();
+                } else {
+                    LOG_ERROR("Cannot parent entity to its own descendant\n");
+                }
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+
+    // Right-click context menu
+    if (ImGui::BeginPopupContextItem()) {
+        if (ImGui::MenuItem("Delete")) {
+            SelectEntity(handle);
+            EditorDeleteSelected();
+        }
+        if (ImGui::MenuItem("Duplicate")) {
+            SelectEntity(handle);
+            EditorDuplicateSelected();
+        }
+        if (entity->parent_index >= 0) {
+            if (ImGui::MenuItem("Unparent")) {
+                ClearEntityParent(level, handle);
+                MarkLevelDirty();
+            }
+        }
+        if (ImGui::MenuItem("Create Child")) {
+            // Create new entity as child
+            char child_name[ENTITY_NAME_LEN];
+            snprintf(child_name, ENTITY_NAME_LEN, "%s_child", entity->name);
+            struct LEEntityHandle child = CreateLevelEntity(level, Role_Prop, child_name);
+            if (IsValidLEHandle(&level->entity_table, child)) {
+                SetEntityParent(level, child, handle);
+                SelectEntity(child);
+                MarkLevelDirty();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    // Recursively render children
+    if (has_children && node_open) {
+        struct LEEntityHandle child = first_child;
+        while (IsValidLEHandle(&level->entity_table, child)) {
+            RenderEntityTreeNode(level, child);
+            child = GetNextSibling(&level->entity_table, child);
+        }
+        ImGui::TreePop();
+    }
+}
+
 void RenderEntityListPanel(void) {
     if (ImGui::Begin("Entities", &s_show_entity_list)) {
         if (!g_editor_state.level) {
@@ -889,53 +1002,33 @@ void RenderEntityListPanel(void) {
         ImGui::Text("Entities: %d", count);
         
         ImGui::Separator();
-        
-        // Entity list
+
+        // Drop zone for unparenting (drag entities here to make them root level)
+        ImGui::Text("Drop here to unparent:");
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.2f, 0.25f, 1.0f));
+        ImGui::Button("Root Level", ImVec2(-1, 30));
+        ImGui::PopStyleColor();
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_HANDLE")) {
+                struct LEEntityHandle child_handle = *(struct LEEntityHandle*)payload->Data;
+                ClearEntityParent(g_editor_state.level, child_handle);
+                MarkLevelDirty();
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        ImGui::Separator();
+
+        // Hierarchical entity tree
         if (ImGui::BeginChild("EntityList", ImVec2(0, 0), true)) {
+            // Render only root-level entities (those without parents)
             for (int i = 0; i < MAX_LE_ENTITIES; i++) {
                 struct LEEntity* entity = &g_editor_state.level->entity_table.entities[i];
                 if (entity->id == 0) continue;
-                
-                // Apply filter
-                if (g_editor_state.entity_filter[0] != '\0') {
-                    if (strstr(entity->name, g_editor_state.entity_filter) == NULL) {
-                        continue;
-                    }
-                }
-                
-                if (g_editor_state.filter_by_role && entity->role != g_editor_state.role_filter) {
-                    continue;
-                }
-                
-                // Create handle
+                if (entity->parent_index >= 0) continue;  // Skip children, they'll be rendered recursively
+
                 struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
-                
-                // Display entity
-                char label[128];
-                snprintf(label, sizeof(label), "[%s] %s##%d", 
-                         GetRoleName(entity->role), entity->name, entity->id);
-                
-                bool selected = IsEntitySelected(handle);
-                if (ImGui::Selectable(label, selected)) {
-                    if (ImGui::GetIO().KeyCtrl) {
-                        ToggleSelection(handle);
-                    } else {
-                        SelectEntity(handle);
-                    }
-                }
-                
-                // Right-click context menu
-                if (ImGui::BeginPopupContextItem()) {
-                    if (ImGui::MenuItem("Delete")) {
-                        SelectEntity(handle);
-                        EditorDeleteSelected();
-                    }
-                    if (ImGui::MenuItem("Duplicate")) {
-                        SelectEntity(handle);
-                        EditorDuplicateSelected();
-                    }
-                    ImGui::EndPopup();
-                }
+                RenderEntityTreeNode(g_editor_state.level, handle);
             }
         }
         ImGui::EndChild();
@@ -986,7 +1079,58 @@ void RenderPropertyPanel(void) {
         
         ImGui::Checkbox("Active", (bool*)&entity->active);
         ImGui::Checkbox("Persistent", (bool*)&entity->persistent);
-        
+
+        // Hierarchy section
+        RenderSectionSeparator();
+        if (ImGui::CollapsingHeader("Hierarchy", ImGuiTreeNodeFlags_DefaultOpen)) {
+            // Parent info
+            struct LEEntityHandle parent_handle = GetEntityParent(&g_editor_state.level->entity_table, g_editor_state.selected);
+            if (IsValidLEHandle(&g_editor_state.level->entity_table, parent_handle)) {
+                struct LEEntity* parent = GetLEEntity(&g_editor_state.level->entity_table, parent_handle);
+                if (parent) {
+                    ImGui::Text("Parent: %s", parent->name);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Select##Parent")) {
+                        SelectEntity(parent_handle);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Unparent")) {
+                        ClearEntityParent(g_editor_state.level, g_editor_state.selected);
+                        MarkLevelDirty();
+                    }
+                }
+            } else {
+                ImGui::Text("Parent: None (Root)");
+            }
+
+            // Hierarchy info
+            int depth = GetHierarchyDepth(&g_editor_state.level->entity_table, g_editor_state.selected);
+            int child_count = GetChildCount(&g_editor_state.level->entity_table, g_editor_state.selected);
+            ImGui::Text("Depth: %d", depth);
+            ImGui::Text("Children: %d", child_count);
+
+            // List children
+            if (child_count > 0) {
+                if (ImGui::TreeNode("Children List")) {
+                    struct LEEntityHandle child = GetFirstChild(&g_editor_state.level->entity_table, g_editor_state.selected);
+                    while (IsValidLEHandle(&g_editor_state.level->entity_table, child)) {
+                        struct LEEntity* child_entity = GetLEEntity(&g_editor_state.level->entity_table, child);
+                        if (child_entity) {
+                            ImGui::BulletText("%s", child_entity->name);
+                            ImGui::SameLine();
+                            char btn_label[64];
+                            snprintf(btn_label, sizeof(btn_label), "Select##Child%d", child_entity->id);
+                            if (ImGui::SmallButton(btn_label)) {
+                                SelectEntity(child);
+                            }
+                        }
+                        child = GetNextSibling(&g_editor_state.level->entity_table, child);
+                    }
+                    ImGui::TreePop();
+                }
+            }
+        }
+
         // Transform component
         if (entity->component_mask & Component_Transform) {
             RenderSectionSeparator();

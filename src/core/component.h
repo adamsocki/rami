@@ -23,8 +23,9 @@ enum ComponentType {
     Component_SpawnPoint = (1 << 7),
     Component_Transition = (1 << 8),
     Component_Light = (1 << 9),
-    
-    Component_Count = 10
+    Component_Hierarchy = (1 << 10),
+
+    Component_Count = 11
 };
 
 // Component category for editor grouping
@@ -198,6 +199,16 @@ struct TransitionComponent {
     int requires_input;    // Needs player action to trigger
 };
 
+// Hierarchy component - caches world transforms
+struct HierarchyComponent {
+    struct ComponentHeader header;
+    float world_matrix[16];         // Cached 4x4 world transform
+    float world_position[3];        // Decomposed for convenience
+    float world_rotation[3];
+    float world_scale[3];
+    int dirty;                      // Needs recomputation
+};
+
 // SOA component arrays
 struct ComponentArrays {
     struct TransformComponent transforms[MAX_ENTITIES];
@@ -210,7 +221,8 @@ struct ComponentArrays {
     struct BackgroundComponent background;   // Singleton
     struct SpawnPointComponent spawn_points[MAX_SCENE_ENTITIES];
     struct TransitionComponent transitions[MAX_SCENE_ENTITIES];
-    
+    struct HierarchyComponent hierarchies[MAX_ENTITIES];
+
     int transform_count;
     int render_count;
     int script_count;
@@ -219,6 +231,7 @@ struct ComponentArrays {
     int camera_count;
     int spawn_point_count;
     int transition_count;
+    int hierarchy_count;
 };
 
 // Component array management
@@ -232,6 +245,7 @@ void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
 void InitLightComponent(struct LightComponent* comp);
+void InitHierarchyComponent(struct HierarchyComponent* comp);
 
 // Script instance management helpers
 struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name);
@@ -248,6 +262,7 @@ int AllocateLight(struct ComponentArrays* arrays);
 int AllocateCamera(struct ComponentArrays* arrays);
 int AllocateSpawnPoint(struct ComponentArrays* arrays);
 int AllocateTransition(struct ComponentArrays* arrays);
+int AllocateHierarchy(struct ComponentArrays* arrays);
 
 #ifdef __cplusplus
 }

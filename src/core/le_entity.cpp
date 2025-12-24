@@ -5,7 +5,7 @@
 
 // Component compatibility table
 static int g_component_compatibility[4][Component_Count] = {
-    // Scene: Transform, Camera, Gravity, Background, Light
+    // Scene: Transform, Camera, Gravity, Background, Light, Hierarchy
     [Role_Scene] = {
         [0] = 1,  // Transform
         [1] = 0,  // Render
@@ -17,8 +17,9 @@ static int g_component_compatibility[4][Component_Count] = {
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
         [9] = 1,  // Light
+        [10] = 1, // Hierarchy
     },
-    // Prop: Transform, Render, Script, Collider, Light
+    // Prop: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Prop] = {
         [0] = 1,  // Transform
         [1] = 1,  // Render
@@ -30,8 +31,9 @@ static int g_component_compatibility[4][Component_Count] = {
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
         [9] = 1,  // Light
+        [10] = 1, // Hierarchy
     },
-    // Character: Transform, Render, Script, Collider, Light
+    // Character: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Character] = {
         [0] = 1,  // Transform
         [1] = 1,  // Render
@@ -43,8 +45,9 @@ static int g_component_compatibility[4][Component_Count] = {
         [7] = 0,  // SpawnPoint
         [8] = 0,  // Transition
         [9] = 1,  // Light
+        [10] = 1, // Hierarchy
     },
-    // System: Transform, Collider (triggers), SpawnPoint, Transition
+    // System: Transform, Collider (triggers), SpawnPoint, Transition, Hierarchy
     [Role_System] = {
         [0] = 1,  // Transform
         [1] = 0,  // Render
@@ -56,6 +59,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [7] = 1,  // SpawnPoint
         [8] = 1,  // Transition
         [9] = 0,  // Light
+        [10] = 1, // Hierarchy
     },
 };
 
@@ -72,6 +76,7 @@ static int GetComponentIndex(enum ComponentType type) {
         case Component_SpawnPoint: return 7;
         case Component_Transition: return 8;
         case Component_Light: return 9;
+        case Component_Hierarchy: return 10;
         default: return -1;
     }
 }
@@ -162,6 +167,15 @@ struct LEEntityHandle CreateLEEntity(struct LEEntityTable* table, enum EntityRol
         snprintf(entity->name, ENTITY_NAME_LEN, "Entity_%d", entity->id);
     }
     entity->tag[0] = '\0';
+
+    // Initialize hierarchy fields
+    entity->parent_index = -1;
+    entity->parent_generation = 0;
+    entity->first_child_index = -1;
+    entity->next_sibling_index = -1;
+    entity->prev_sibling_index = -1;
+    entity->child_count = 0;
+    entity->hierarchy_depth = 0;
 
     for (int i = 0; i < Component_Count; i++) {
         entity->component_indices[i] = -1;
@@ -455,10 +469,19 @@ struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct 
 struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity || !arrays) return NULL;
-    
+
     int index = entity->component_indices[GetComponentIndex(Component_Transition)];
     if (index < 0 || index >= arrays->transition_count) return NULL;
     return &arrays->transitions[index];
+}
+
+struct HierarchyComponent* GetLEHierarchy(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+
+    int index = entity->component_indices[GetComponentIndex(Component_Hierarchy)];
+    if (index < 0 || index >= arrays->hierarchy_count) return NULL;
+    return &arrays->hierarchies[index];
 }
 
 void IterateLEEntities(struct LEEntityTable* table, LEEntityIterFunc callback, void* user_data) {

@@ -32,7 +32,7 @@ void InitComponentArrays(struct ComponentArrays* arrays) {
 
 void ClearComponentArrays(struct ComponentArrays* arrays) {
     if (!arrays) return;
-    
+
     arrays->transform_count = 0;
     arrays->render_count = 0;
     arrays->script_count = 0;
@@ -41,7 +41,8 @@ void ClearComponentArrays(struct ComponentArrays* arrays) {
     arrays->camera_count = 0;
     arrays->spawn_point_count = 0;
     arrays->transition_count = 0;
-    
+    arrays->hierarchy_count = 0;
+
     LOG_SYSTEM("Component arrays cleared\n");
 }
 
@@ -353,12 +354,49 @@ int AllocateSpawnPoint(struct ComponentArrays* arrays) {
 
 int AllocateTransition(struct ComponentArrays* arrays) {
     if (!arrays || arrays->transition_count >= MAX_SCENE_ENTITIES) return -1;
-    
+
     int index = arrays->transition_count;
     memset(&arrays->transitions[index], 0, sizeof(struct TransitionComponent));
     arrays->transitions[index].header.type = Component_Transition;
     arrays->transitions[index].header.category = Category_Level;
     arrays->transitions[index].header.enabled = 1;
     arrays->transition_count++;
+    return index;
+}
+
+void InitHierarchyComponent(struct HierarchyComponent* comp) {
+    if (!comp) return;
+
+    memset(comp, 0, sizeof(struct HierarchyComponent));
+    comp->header.type = Component_Hierarchy;
+    comp->header.category = Category_Core;
+    comp->header.enabled = 1;
+
+    // Initialize to identity matrix
+    for (int i = 0; i < 16; i++) {
+        comp->world_matrix[i] = (i % 5 == 0) ? 1.0f : 0.0f;  // Identity: diagonal = 1
+    }
+
+    comp->world_position[0] = 0.0f;
+    comp->world_position[1] = 0.0f;
+    comp->world_position[2] = 0.0f;
+
+    comp->world_rotation[0] = 0.0f;
+    comp->world_rotation[1] = 0.0f;
+    comp->world_rotation[2] = 0.0f;
+
+    comp->world_scale[0] = 1.0f;
+    comp->world_scale[1] = 1.0f;
+    comp->world_scale[2] = 1.0f;
+
+    comp->dirty = 1;  // Start dirty, will be computed on first update
+}
+
+int AllocateHierarchy(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->hierarchy_count >= MAX_ENTITIES) return -1;
+
+    int index = arrays->hierarchy_count;
+    InitHierarchyComponent(&arrays->hierarchies[index]);
+    arrays->hierarchy_count++;
     return index;
 }
