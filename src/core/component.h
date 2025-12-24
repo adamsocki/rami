@@ -132,13 +132,20 @@ struct CameraComponent {
     } mode_data;
 };
 
-// Script component
-struct ScriptComponent {
-    struct ComponentHeader header;
+// Script instance - represents a single script attachment
+struct ScriptInstance {
     char script_name[64];
     float params[16];      // Generic parameters
     int param_count;
     void* script_data;     // Script-specific runtime data
+};
+
+// Script component - container for multiple script instances
+struct ScriptComponent {
+    struct ComponentHeader header;
+    struct ScriptInstance* instances;  // Dynamic array of script instances
+    int instance_count;
+    int instance_capacity;
 };
 
 // Gravity component (singleton per level)
@@ -225,6 +232,12 @@ void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
 void InitLightComponent(struct LightComponent* comp);
+
+// Script instance management helpers
+struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name);
+void RemoveScriptInstance(struct ScriptComponent* comp, int index);
+void FreeScriptInstances(struct ScriptComponent* comp);
+struct ScriptInstance* FindScriptInstance(struct ScriptComponent* comp, const char* script_name);
 
 // Get component index (returns -1 if array full)
 int AllocateTransform(struct ComponentArrays* arrays);

@@ -3,6 +3,7 @@
 
 #include "../core/le_entity.h"
 #include "../core/component.h"
+#include "../core/entity_reference.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -27,6 +28,14 @@ typedef void (*ScriptTriggerFunc)(struct LEEntity* self, struct LEEntity* other,
 typedef void (*ScriptCollisionFunc)(struct LEEntity* self, struct LEEntity* other, struct CollisionInfo* info, struct LevelData* level);
 typedef void (*ScriptEventFunc)(struct LEEntity* self, struct Event* event, struct LevelData* level);
 
+// State persistence callbacks for hot-reload
+typedef void (*ScriptSaveStateFunc)(struct ScriptInstance* instance, char* buffer, int buffer_size);
+typedef void (*ScriptRestoreStateFunc)(struct ScriptInstance* instance, const char* buffer, int buffer_size);
+
+// State persistence callbacks for hot-reload
+typedef void (*ScriptSaveStateFunc)(struct ScriptInstance* instance, char* buffer, int buffer_size);
+typedef void (*ScriptRestoreStateFunc)(struct ScriptInstance* instance, const char* buffer, int buffer_size);
+
 // Collision info passed to collision callbacks
 struct CollisionInfo {
     float contact_point[3];
@@ -41,7 +50,14 @@ enum ScriptParamType {
     ParamType_Bool,
     ParamType_Vec3,
     ParamType_String,
-    ParamType_EntityRef
+
+    // Entity reference types
+    ParamType_EntityRef,           // Any entity
+    ParamType_EntityRefTransform,  // Entity with Transform
+    ParamType_EntityRefRender,     // Entity with Render component
+    ParamType_EntityRefScript,     // Entity with Script component
+    ParamType_EntityRefCollider,   // Entity with Collider component
+    ParamType_EntityRefCamera      // Entity with Camera component
 };
 
 // Script parameter definition for editor
@@ -52,6 +68,10 @@ struct ScriptParamDef {
     float min_value;             // For numeric types
     float max_value;             // For numeric types
     char description[64];        // Tooltip for editor
+
+    // Entity reference fields
+    enum ComponentType component_filter;  // Required component for ref types
+    int allow_none;                       // Allow "None" selection
 };
 
 // Script info - defines a script type
@@ -72,6 +92,10 @@ struct ScriptInfo {
     
     // Generic event handler (for custom events)
     ScriptEventFunc on_event;
+    
+    // State persistence callbacks for hot-reload
+    ScriptSaveStateFunc save_state;
+    ScriptRestoreStateFunc restore_state;
     
     // Editor metadata for parameters
     struct ScriptParamDef params[MAX_SCRIPT_PARAMS];
@@ -94,6 +118,10 @@ extern struct ScriptRegistry g_script_registry;
 void InitScriptRegistry(void);
 void ClearScriptRegistry(void);
 
+// Active script instance (set by script system for per-instance callbacks)
+void SetActiveScriptInstance(struct ScriptInstance* instance);
+struct ScriptInstance* GetActiveScriptInstance(void);
+
 // Script registration
 int RegisterScript(struct ScriptInfo* info);
 struct ScriptInfo* FindScript(const char* name);
@@ -111,8 +139,9 @@ void AddScriptParamFloat(struct ScriptInfo* info, const char* name, float defaul
 void AddScriptParamInt(struct ScriptInfo* info, const char* name, int default_val, int min_val, int max_val, const char* desc);
 void AddScriptParamBool(struct ScriptInfo* info, const char* name, int default_val, const char* desc);
 void AddScriptParamVec3(struct ScriptInfo* info, const char* name, const char* desc);
+void AddScriptParamEntityRef(struct ScriptInfo* info, const char* name, enum ComponentType component_filter, int allow_none, const char* desc);
 
-// Get parameter value from script component
+// Get parameter value from script component (legacy - works with first instance)
 float GetScriptParamFloat(struct ScriptComponent* script, int param_index);
 int GetScriptParamInt(struct ScriptComponent* script, int param_index);
 int GetScriptParamBool(struct ScriptComponent* script, int param_index);
@@ -120,9 +149,23 @@ void GetScriptParamVec3(struct ScriptComponent* script, int param_index, float* 
 void SetScriptParamFloat(struct ScriptComponent* script, int param_index, float value);
 void SetScriptParamVec3(struct ScriptComponent* script, int param_index, float x, float y, float z);
 
+// Get parameter value from script instance (new - works with specific instance)
+float GetInstanceParamFloat(struct ScriptInstance* instance, int param_index);
+int GetInstanceParamInt(struct ScriptInstance* instance, int param_index);
+int GetInstanceParamBool(struct ScriptInstance* instance, int param_index);
+void GetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float* out_vec);
+void SetInstanceParamFloat(struct ScriptInstance* instance, int param_index, float value);
+void SetInstanceParamVec3(struct ScriptInstance* instance, int param_index, float x, float y, float z);
+
+// Entity reference encoding/decoding (uses 2 param slots)
+void EncodeEntityReferenceInParams(struct ScriptInstance* instance, int param_index, const struct EntityReference* ref);
+struct EntityReference DecodeEntityReferenceFromParams(const struct ScriptInstance* instance, int param_index, enum ComponentType component_filter);
+
 // Allocate script runtime data
 void* AllocateScriptData(struct ScriptComponent* script, struct ScriptInfo* info);
 void FreeScriptData(struct ScriptComponent* script);
+void* AllocateInstanceData(struct ScriptInstance* instance, struct ScriptInfo* info);
+void FreeInstanceData(struct ScriptInstance* instance);
 
 // Register all built-in scripts
 void RegisterBuiltinScripts(void);
@@ -132,4 +175,3 @@ void RegisterBuiltinScripts(void);
 #endif
 
 #endif // SCRIPT_REGISTRY_H
-

@@ -2,10 +2,9 @@
 #include "window.h"
 #include "vulkan.h"
 #include "imgui_integration.h"
-#include "cartridges/duck_cartridge.h"
-#include "cartridges/template_cartridge.h"
-#include "cartridges/cube_garden_cartridge.h"
-#include "cartridges/level_editor_cartridge.h"
+#include "editor/editor_state.h"
+#include "platform/file_dialog.h"
+#include "scripts/script_library.h"
 
 struct Rami* rami = NULL;
 
@@ -107,18 +106,20 @@ void InitRami(int width, int height, const char* title)
     // Register cartridges
     LOG_SYSTEM("Registering cartridges...\n");
     
-    // Register Level Editor cartridge first (as the default)
-    RegisterCartridge(&rami->cartridgeManager,
-                     "Level Editor",
-                     LevelEditorCartridgeInit,
-                     LevelEditorCartridgeUpdate,
-                     LevelEditorCartridgeRender,
-                     LevelEditorCartridgeInput,
-                     LevelEditorCartridgeCleanup);
+    // Note: Cartridges are now registered via the game library (rami_game)
+    // which is loaded by the script system.
     
-    RegisterDuckCartridge(&rami->cartridgeManager);
-    RegisterTemplateCartridge(&rami->cartridgeManager);
-    RegisterCubeGardenCartridge(&rami->cartridgeManager);
+    // Load game library (scripts and cartridges)
+    if (LoadScriptLibrary("./build/librami_game.dylib")) {
+        LOG_SYSTEM("Game library loaded successfully\n");
+    } else {
+        // Try local path if build path fails (e.g. running from build dir)
+        if (LoadScriptLibrary("./librami_game.dylib")) {
+            LOG_SYSTEM("Game library loaded successfully (local)\n");
+        } else {
+            LOG_ERROR("Failed to load game library\n");
+        }
+    }
 
     // Activate first cartridge
     if (rami->cartridgeManager.cartridge_count > 0) {
@@ -159,7 +160,20 @@ void RamiUpdate() {
         LOG_INPUT("Right mouse button released at (%.0f, %.0f)\n", rami->mouseX, rami->mouseY);
     }
 
-    rami->shouldClose = glfwWindowShouldClose(rami->window);
+    if (glfwWindowShouldClose(rami->window)) {
+        if (IsEditorActive() && g_editor_state.unsaved_changes) {
+            if (!ShowConfirmDialog("Unsaved Changes", "You have unsaved changes. Exit without saving?")) {
+                glfwSetWindowShouldClose(rami->window, GLFW_FALSE);
+                rami->shouldClose = 0;
+            } else {
+                rami->shouldClose = 1;
+            }
+        } else {
+            rami->shouldClose = 1;
+        }
+    } else {
+        rami->shouldClose = 0;
+    }
 
     // Begin ImGui frame
     if (rami->imguiInitialized) {

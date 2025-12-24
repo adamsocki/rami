@@ -1,16 +1,55 @@
 #include "editor_state.h"
 #include "undo_redo.h"
+#include "script_watcher.h"
 #include "../log.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
+
+// Global reload requested flag for hot-reload
+int g_reload_requested = 0;
 
 // Global editor state
 struct EditorState g_editor_state;
 
 // Global debug render state
 struct DebugRenderState g_debug_render;
+
+static int BuildProjectLevelPath(const struct ProjectData* project, const char* relative_path,
+                                 char* out_path, size_t out_size) {
+    size_t root_len = 0;
+    int len = 0;
+
+    if (!project || !relative_path || !out_path || out_size == 0) return PROJECT_ERR_INVALID;
+    if (project->root_path[0] == '\0' || relative_path[0] == '\0') return PROJECT_ERR_INVALID;
+    if (relative_path[0] == '/') return PROJECT_ERR_INVALID;
+
+    root_len = strlen(project->root_path);
+    while (root_len > 1 && project->root_path[root_len - 1] == '/') {
+        root_len--;
+    }
+    if (root_len == 0) return PROJECT_ERR_INVALID;
+
+    if (root_len == 1 && project->root_path[0] == '/') {
+        len = snprintf(out_path, out_size, "/%s", relative_path);
+    } else {
+        len = snprintf(out_path, out_size, "%.*s/%s", (int)root_len, project->root_path, relative_path);
+    }
+
+    if (len <= 0 || len >= (int)out_size) return PROJECT_ERR_INVALID;
+
+    if (root_len > 1) {
+        if (strncmp(out_path, project->root_path, root_len) != 0 || out_path[root_len] != '/') {
+            return PROJECT_ERR_INVALID;
+        }
+    } else {
+        if (out_path[0] != '/') return PROJECT_ERR_INVALID;
+    }
+
+    return PROJECT_OK;
+}
 
 void InitEditorState(void) {
     memset(&g_editor_state, 0, sizeof(struct EditorState));
@@ -29,14 +68,16 @@ void InitEditorState(void) {
     g_editor_state.scale_snap = 0.1f;
     
     g_editor_state.level = NULL;
+    g_editor_state.project = NULL;
     g_editor_state.unsaved_changes = 0;
     
     g_editor_state.show_entity_list = 1;
     g_editor_state.show_property_panel = 1;
     g_editor_state.show_asset_browser = 0;
     g_editor_state.show_level_settings = 0;
+    g_editor_state.show_project_explorer = 1;
     g_editor_state.show_debug_panel = 0;
-
+    
     // Initialize debug render state with defaults
     memset(&g_debug_render, 0, sizeof(struct DebugRenderState));
     g_debug_render.show_grid = 1;           // Grid on by default
@@ -47,12 +88,16 @@ void InitEditorState(void) {
     g_debug_render.show_light_gizmos = 0;
     g_debug_render.grid_size = 20.0f;       // 20x20 units
     g_debug_render.grid_spacing = 1.0f;     // 1 unit between lines
-
+    
     g_editor_state.filter_by_role = 0;
     g_editor_state.role_filter = Role_Prop;
     
     g_editor_state.new_entity_role = Role_Prop;
     strcpy(g_editor_state.new_entity_name, "New Entity");
+    
+    // Initialize script watcher
+    extern struct ScriptWatcher g_script_watcher;
+    InitScriptWatcher(&g_script_watcher);
     
     LOG_SYSTEM("Editor state initialized\n");
 }
@@ -127,8 +172,42 @@ void EditorLoadLevel(const char* path) {
     }
 }
 
+int EditorLoadProjectLevel(int level_index) {
+    struct ProjectData* project = g_editor_state.project;
+    char full_path[PROJECT_FULL_PATH_LEN];
+    int result = PROJECT_OK;
+
+    if (!g_editor_state.level || !project) return PROJECT_ERR_INVALID;
+    if (level_index < 0 || level_index >= project->level_count) return PROJECT_ERR_INVALID;
+
+    result = BuildProjectLevelPath(project, project->levels[level_index].relative_path,
+                                   full_path, sizeof(full_path));
+    if (result != PROJECT_OK) return result;
+
+    if (!LoadLevel(g_editor_state.level, full_path)) return PROJECT_ERR_IO;
+
+    strncpy(g_editor_state.current_level_path, full_path, sizeof(g_editor_state.current_level_path) - 1);
+    g_editor_state.current_level_path[sizeof(g_editor_state.current_level_path) - 1] = '\0';
+    g_editor_state.unsaved_changes = 0;
+    DeselectAll();
+
+    // Update camera system reference
+    g_camera_system.level = g_editor_state.level;
+    project->active_level_index = level_index;
+
+    LOG_SYSTEM("Level loaded: %s\n", full_path);
+    return PROJECT_OK;
+}
+
 void EditorSaveLevel(void) {
     if (!g_editor_state.level) return;
+
+    if (g_editor_state.project && g_editor_state.project->root_path[0] != '\0') {
+        int result = EditorSaveProjectLevel();
+        if (result == PROJECT_OK) return;
+        LOG_SYSTEM("Project save failed (%d)\n", result);
+        return;
+    }
     
     if (g_editor_state.current_level_path[0] == '\0') {
         LOG_SYSTEM("No save path set, use SaveLevelAs\n");
@@ -148,6 +227,30 @@ void EditorSaveLevelAs(const char* path) {
     }
 }
 
+int EditorSaveProjectLevel(void) {
+    struct ProjectData* project = g_editor_state.project;
+    char full_path[PROJECT_FULL_PATH_LEN];
+    int result = PROJECT_OK;
+    int index = -1;
+
+    if (!g_editor_state.level || !project) return PROJECT_ERR_INVALID;
+
+    index = project->active_level_index;
+    if (index < 0 || index >= project->level_count) return PROJECT_ERR_INVALID;
+
+    result = BuildProjectLevelPath(project, project->levels[index].relative_path,
+                                   full_path, sizeof(full_path));
+    if (result != PROJECT_OK) return result;
+
+    if (!SaveLevel(g_editor_state.level, full_path)) return PROJECT_ERR_IO;
+
+    strncpy(g_editor_state.current_level_path, full_path, sizeof(g_editor_state.current_level_path) - 1);
+    g_editor_state.current_level_path[sizeof(g_editor_state.current_level_path) - 1] = '\0';
+    g_editor_state.unsaved_changes = 0;
+    LOG_SYSTEM("Level saved: %s\n", full_path);
+    return PROJECT_OK;
+}
+
 void SelectEntity(struct LEEntityHandle handle) {
     DeselectAll();
     
@@ -155,8 +258,11 @@ void SelectEntity(struct LEEntityHandle handle) {
     g_editor_state.multi_selection[0] = handle;
     g_editor_state.multi_select_count = 1;
     
-    if (handle.id != 0) {
-        LOG_SYSTEM("Selected entity %d\n", handle.id);
+    if (handle.index >= 0) {
+        struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, handle);
+        if (entity) {
+            LOG_SYSTEM("Selected entity %d (index=%d)\n", entity->id, handle.index);
+        }
     }
 }
 
@@ -189,14 +295,14 @@ void DeselectAll(void) {
 }
 
 void AddToSelection(struct LEEntityHandle handle) {
-    if (handle.id == 0) return;
+    if (handle.index < 0) return;
     if (IsEntitySelected(handle)) return;
     
     if (g_editor_state.multi_select_count < MAX_MULTI_SELECT) {
         g_editor_state.multi_selection[g_editor_state.multi_select_count++] = handle;
         
         // Set as primary if first selection
-        if (g_editor_state.selected.id == 0) {
+        if (g_editor_state.selected.index < 0) {
             g_editor_state.selected = handle;
         }
     }
@@ -319,10 +425,22 @@ struct LEEntityHandle EditorCreateTransitionEntity(const char* name, const char*
 void EditorDeleteSelected(void) {
     if (!g_editor_state.level) return;
     
+    LOG_SYSTEM("EditorDeleteSelected: count=%d\n", g_editor_state.multi_select_count);
+
     // Delete all selected entities (record for undo first)
     for (int i = g_editor_state.multi_select_count - 1; i >= 0; i--) {
-        RecordDeleteEntity(g_editor_state.multi_selection[i]);
-        DestroyLevelEntity(g_editor_state.level, g_editor_state.multi_selection[i]);
+        struct LEEntityHandle handle = g_editor_state.multi_selection[i];
+        struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, handle);
+        
+        if (entity) {
+            LOG_SYSTEM("Deleting selected entity: %s (id=%d, index=%d, gen=%d)\n",
+                       entity->name, entity->id, handle.index, handle.generation);
+            RecordDeleteEntity(handle);
+            DestroyLevelEntity(g_editor_state.level, handle);
+        } else {
+            LOG_ERROR("Attempted to delete invalid handle at selection index %d (index=%d, gen=%d)\n",
+                      i, handle.index, handle.generation);
+        }
     }
     
     DeselectAll();
@@ -331,7 +449,7 @@ void EditorDeleteSelected(void) {
 
 void EditorDuplicateSelected(void) {
     if (!g_editor_state.level) return;
-    if (g_editor_state.selected.id == 0) return;
+    if (g_editor_state.selected.index < 0) return;
     
     struct LEEntity* source = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
     if (!source) return;

@@ -19,7 +19,7 @@ exist and be square. Face order is:
   0: +X, 1: -X, 2: +Y, 3: -Y, 4: +Z, 5: -Z
 
 Usage:
-1) Put the files in a folder, e.g. assets/env/studio/.
+1) Put the files in a folder, e.g. assets/skyboxes/studio/.
 2) In the editor, set Background -> Skybox to that folder path.
 3) Enable "Use Skybox" to load the environment IBL.
 

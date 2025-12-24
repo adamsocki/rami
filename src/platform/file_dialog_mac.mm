@@ -41,6 +41,7 @@ int ShowOpenDirectoryDialog(char* out_path, int max_len,
         [panel setCanChooseFiles:NO];
         [panel setCanChooseDirectories:YES];
         [panel setAllowsMultipleSelection:NO];
+        [panel setCanCreateDirectories:YES];
 
         if (title) {
             [panel setMessage:[NSString stringWithUTF8String:title]];

@@ -1,7 +1,9 @@
 #include "script_system.h"
 #include "../scripts/script_registry.h"
+#include "../scripts/script_library.h"
 #include "../log.h"
 #include <string.h>
+#include <cstdlib>
 
 // Global script system state
 struct ScriptSystemState g_script_system;
@@ -55,14 +57,21 @@ void ScriptSystemUpdate(struct GameManager* gm, float dt) {
             continue;
         }
         
-        // Find the script info
-        struct ScriptInfo* info = FindScript(script->script_name);
-        if (!info || !info->update) {
-            continue;
+        // Iterate all script instances
+        for (int j = 0; j < script->instance_count; j++) {
+            struct ScriptInstance* instance = &script->instances[j];
+            
+            // Find the script info
+            struct ScriptInfo* info = FindScript(instance->script_name);
+            if (!info || !info->update) {
+                continue;
+            }
+            
+            // Call update
+            SetActiveScriptInstance(instance);
+            info->update(entity, level, dt);
+            SetActiveScriptInstance(NULL);
         }
-        
-        // Call update
-        info->update(entity, level, dt);
     }
 }
 
@@ -100,21 +109,28 @@ void InitializeAllScripts(struct LevelData* level) {
             continue;
         }
         
-        struct ScriptInfo* info = FindScript(script->script_name);
-        if (!info) {
-            LOG_ERROR("Script '%s' not found in registry\n", script->script_name);
-            continue;
-        }
-        
-        // Allocate script data if needed
-        if (info->script_data_size > 0 && !script->script_data) {
-            AllocateScriptData(script, info);
-        }
-        
-        // Call init
-        if (info->init) {
-            info->init(entity, level);
-            LOG_SYSTEM("Initialized script '%s' for entity '%s'\n", script->script_name, entity->name);
+        // Iterate all script instances
+        for (int j = 0; j < script->instance_count; j++) {
+            struct ScriptInstance* instance = &script->instances[j];
+            
+            struct ScriptInfo* info = FindScript(instance->script_name);
+            if (!info) {
+                LOG_ERROR("Script '%s' not found in registry\n", instance->script_name);
+                continue;
+            }
+            
+            // Allocate script data if needed
+            if (info->script_data_size > 0 && !instance->script_data) {
+                AllocateInstanceData(instance, info);
+            }
+            
+            // Call init
+            if (info->init) {
+                SetActiveScriptInstance(instance);
+                info->init(entity, level);
+                SetActiveScriptInstance(NULL);
+                LOG_SYSTEM("Initialized script '%s' for entity '%s'\n", instance->script_name, entity->name);
+            }
         }
     }
 }
@@ -138,13 +154,20 @@ void CleanupAllScripts(struct LevelData* level) {
         
         struct ScriptComponent* script = &level->components.scripts[script_idx];
         
-        struct ScriptInfo* info = FindScript(script->script_name);
-        if (info && info->cleanup) {
-            info->cleanup(entity, level);
+        // Iterate all script instances
+        for (int j = 0; j < script->instance_count; j++) {
+            struct ScriptInstance* instance = &script->instances[j];
+            
+            struct ScriptInfo* info = FindScript(instance->script_name);
+            if (info && info->cleanup) {
+                SetActiveScriptInstance(instance);
+                info->cleanup(entity, level);
+                SetActiveScriptInstance(NULL);
+            }
+            
+            // Free script data
+            FreeInstanceData(instance);
         }
-        
-        // Free script data
-        FreeScriptData(script);
     }
 }
 
@@ -162,15 +185,23 @@ void InitializeEntityScript(struct LevelData* level, struct LEEntityHandle handl
     }
     
     struct ScriptComponent* script = &level->components.scripts[script_idx];
-    struct ScriptInfo* info = FindScript(script->script_name);
-    if (!info) return;
     
-    if (info->script_data_size > 0 && !script->script_data) {
-        AllocateScriptData(script, info);
-    }
-    
-    if (info->init) {
-        info->init(entity, level);
+    // Iterate all script instances
+    for (int j = 0; j < script->instance_count; j++) {
+        struct ScriptInstance* instance = &script->instances[j];
+        
+        struct ScriptInfo* info = FindScript(instance->script_name);
+        if (!info) continue;
+        
+        if (info->script_data_size > 0 && !instance->script_data) {
+            AllocateInstanceData(instance, info);
+        }
+        
+        if (info->init) {
+            SetActiveScriptInstance(instance);
+            info->init(entity, level);
+            SetActiveScriptInstance(NULL);
+        }
     }
 }
 
@@ -188,13 +219,21 @@ void CleanupEntityScript(struct LevelData* level, struct LEEntityHandle handle) 
     }
     
     struct ScriptComponent* script = &level->components.scripts[script_idx];
-    struct ScriptInfo* info = FindScript(script->script_name);
     
-    if (info && info->cleanup) {
-        info->cleanup(entity, level);
+    // Iterate all script instances
+    for (int j = 0; j < script->instance_count; j++) {
+        struct ScriptInstance* instance = &script->instances[j];
+        
+        struct ScriptInfo* info = FindScript(instance->script_name);
+        
+        if (info && info->cleanup) {
+            SetActiveScriptInstance(instance);
+            info->cleanup(entity, level);
+            SetActiveScriptInstance(NULL);
+        }
+        
+        FreeInstanceData(instance);
     }
-    
-    FreeScriptData(script);
 }
 
 void CallScriptTriggerEnter(struct LevelData* level, struct LEEntityHandle entity_a, struct LEEntityHandle entity_b) {
@@ -209,9 +248,16 @@ void CallScriptTriggerEnter(struct LevelData* level, struct LEEntityHandle entit
         int script_idx = a->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_enter && script->header.enabled) {
-                info->on_trigger_enter(a, b, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_enter) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_enter(a, b, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -221,9 +267,16 @@ void CallScriptTriggerEnter(struct LevelData* level, struct LEEntityHandle entit
         int script_idx = b->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_enter && script->header.enabled) {
-                info->on_trigger_enter(b, a, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_enter) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_enter(b, a, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -241,9 +294,16 @@ void CallScriptTriggerExit(struct LevelData* level, struct LEEntityHandle entity
         int script_idx = a->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_exit && script->header.enabled) {
-                info->on_trigger_exit(a, b, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_exit) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_exit(a, b, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -253,9 +313,16 @@ void CallScriptTriggerExit(struct LevelData* level, struct LEEntityHandle entity
         int script_idx = b->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_exit && script->header.enabled) {
-                info->on_trigger_exit(b, a, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_exit) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_exit(b, a, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -273,9 +340,16 @@ void CallScriptTriggerStay(struct LevelData* level, struct LEEntityHandle entity
         int script_idx = a->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_stay && script->header.enabled) {
-                info->on_trigger_stay(a, b, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_stay) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_stay(a, b, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -285,9 +359,17 @@ void CallScriptTriggerStay(struct LevelData* level, struct LEEntityHandle entity
         int script_idx = b->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* info = FindScript(script->script_name);
-            if (info && info->on_trigger_stay && script->header.enabled) {
-                info->on_trigger_stay(b, a, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* info = FindScript(instance->script_name);
+                    if (info && info->on_trigger_stay) {
+                        SetActiveScriptInstance(instance);
+                        info->on_trigger_stay(b, a, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
+                
             }
         }
     }
@@ -305,9 +387,16 @@ void CallScriptCollision(struct LevelData* level, struct LEEntityHandle entity_a
         int script_idx = a->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* script_info = FindScript(script->script_name);
-            if (script_info && script_info->on_collision && script->header.enabled) {
-                script_info->on_collision(a, b, info, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* script_info = FindScript(instance->script_name);
+                    if (script_info && script_info->on_collision) {
+                        SetActiveScriptInstance(instance);
+                        script_info->on_collision(a, b, info, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -317,14 +406,21 @@ void CallScriptCollision(struct LevelData* level, struct LEEntityHandle entity_a
         int script_idx = b->component_indices[2];
         if (script_idx >= 0 && script_idx < level->components.script_count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
-            struct ScriptInfo* script_info = FindScript(script->script_name);
-            if (script_info && script_info->on_collision && script->header.enabled) {
-                // Invert normal for B's perspective
-                struct CollisionInfo inverted = *info;
-                inverted.contact_normal[0] = -info->contact_normal[0];
-                inverted.contact_normal[1] = -info->contact_normal[1];
-                inverted.contact_normal[2] = -info->contact_normal[2];
-                script_info->on_collision(b, a, &inverted, level);
+            if (script->header.enabled) {
+                for (int j = 0; j < script->instance_count; j++) {
+                    struct ScriptInstance* instance = &script->instances[j];
+                    struct ScriptInfo* script_info = FindScript(instance->script_name);
+                    if (script_info && script_info->on_collision) {
+                        // Invert normal for B's perspective
+                        struct CollisionInfo inverted = *info;
+                        inverted.contact_normal[0] = -info->contact_normal[0];
+                        inverted.contact_normal[1] = -info->contact_normal[1];
+                        inverted.contact_normal[2] = -info->contact_normal[2];
+                        SetActiveScriptInstance(instance);
+                        script_info->on_collision(b, a, &inverted, level);
+                        SetActiveScriptInstance(NULL);
+                    }
+                }
             }
         }
     }
@@ -342,9 +438,24 @@ void CallScriptEvent(struct LevelData* level, struct LEEntityHandle entity, stru
     }
     
     struct ScriptComponent* script = &level->components.scripts[script_idx];
-    struct ScriptInfo* info = FindScript(script->script_name);
-    if (info && info->on_event && script->header.enabled) {
-        info->on_event(e, event, level);
+    if (script->header.enabled) {
+        for (int j = 0; j < script->instance_count; j++) {
+            struct ScriptInstance* instance = &script->instances[j];
+            struct ScriptInfo* info = FindScript(instance->script_name);
+            if (info && info->on_event) {
+                SetActiveScriptInstance(instance);
+                info->on_event(e, event, level);
+                SetActiveScriptInstance(NULL);
+            }
+        }
     }
 }
 
+// ============================================================================
+// HOT-RELOAD SUPPORT
+// ============================================================================
+
+// Global reload requested flag (defined in editor_state.cpp)
+extern int g_reload_requested;
+
+// Note: ProcessScriptReload and state persistence functions are implemented in script_library.cpp

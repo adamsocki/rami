@@ -1,6 +1,8 @@
 #include "level_data.h"
 #include "../log.h"
 #include "../../external/cjson/cJSON.h"
+#include "entity_reference_serializer.h"
+#include "../scripts/script_registry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -193,26 +195,130 @@ static void ParseLightComponent(cJSON* json, struct LightComponent* comp) {
 }
 
 // Parse script component
-static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp) {
-    if (!json || !comp) return;
-    
-    cJSON* name = cJSON_GetObjectItem(json, "name");
-    cJSON* params = cJSON_GetObjectItem(json, "params");
-    
-    if (name && cJSON_IsString(name)) {
-        strncpy(comp->script_name, name->valuestring, sizeof(comp->script_name) - 1);
-    }
-    
-    if (params && cJSON_IsArray(params)) {
-        int count = cJSON_GetArraySize(params);
-        if (count > 16) count = 16;
-        comp->param_count = count;
+static void ParseScriptComponent(cJSON* json, struct ScriptComponent* comp, struct LevelData* level) {
+    if (!json || !comp || !level) return;
+
+    // Check for new multi-script format
+    cJSON* scripts_array = cJSON_GetObjectItem(json, "scripts");
+
+    if (scripts_array && cJSON_IsArray(scripts_array)) {
+        // New format: array of script instances
+        int count = cJSON_GetArraySize(scripts_array);
         for (int i = 0; i < count; i++) {
-            cJSON* item = cJSON_GetArrayItem(params, i);
-            if (item && cJSON_IsNumber(item)) {
-                comp->params[i] = (float)item->valuedouble;
+            cJSON* script_obj = cJSON_GetArrayItem(scripts_array, i);
+            if (!script_obj) continue;
+
+            cJSON* name = cJSON_GetObjectItem(script_obj, "name");
+            cJSON* params = cJSON_GetObjectItem(script_obj, "params");
+
+            if (name && cJSON_IsString(name)) {
+                struct ScriptInstance* instance = AddScriptInstance(comp, name->valuestring);
+                if (instance && params && cJSON_IsArray(params)) {
+                    // Get script info to check parameter types
+                    struct ScriptInfo* script_info = FindScript(name->valuestring);
+
+                    if (script_info) {
+                        // Load parameters based on their types
+                        int param_idx = 0;
+                        int json_idx = 0;
+
+                        for (int j = 0; j < script_info->param_count && param_idx < 16; j++) {
+                            struct ScriptParamDef* param_def = &script_info->params[j];
+                            cJSON* item = cJSON_GetArrayItem(params, json_idx);
+
+                            if (!item) break;
+
+                            if (param_def->type >= ParamType_EntityRef) {
+                                // Entity reference parameter - deserialize from object
+                                if (cJSON_IsObject(item)) {
+                                    struct EntityReference ref = DeserializeEntityReference(item, level);
+                                    EncodeEntityReferenceInParams(instance, param_idx, &ref);
+                                } else {
+                                    // Fallback: old format with numbers, treat as "none"
+                                    struct EntityReference ref = CreateEntityReferenceNone();
+                                    EncodeEntityReferenceInParams(instance, param_idx, &ref);
+                                }
+                                param_idx += 2;  // Entity refs use 2 param slots
+                                json_idx++;
+                            } else if (param_def->type == ParamType_Vec3) {
+                                // Vec3 parameter - read 3 numbers
+                                if (cJSON_IsNumber(item)) {
+                                    instance->params[param_idx++] = (float)item->valuedouble;
+                                    cJSON* item2 = cJSON_GetArrayItem(params, json_idx + 1);
+                                    cJSON* item3 = cJSON_GetArrayItem(params, json_idx + 2);
+                                    if (item2 && cJSON_IsNumber(item2)) {
+                                        instance->params[param_idx++] = (float)item2->valuedouble;
+                                    }
+                                    if (item3 && cJSON_IsNumber(item3)) {
+                                        instance->params[param_idx++] = (float)item3->valuedouble;
+                                    }
+                                }
+                                json_idx += 3;  // Vec3 uses 3 slots in JSON array
+                            } else {
+                                // Regular parameter - read single number
+                                if (cJSON_IsNumber(item)) {
+                                    instance->params[param_idx++] = (float)item->valuedouble;
+                                }
+                                json_idx++;
+                            }
+                        }
+
+                        instance->param_count = param_idx;
+                    } else {
+                        // Fallback: script info not found, load all params as numbers
+                        LOG_SYSTEM("Warning: Script info not found for '%s', loading params as raw numbers\n",
+                                   name->valuestring);
+                        int param_count = cJSON_GetArraySize(params);
+                        if (param_count > 16) param_count = 16;
+                        instance->param_count = param_count;
+                        for (int j = 0; j < param_count; j++) {
+                            cJSON* item = cJSON_GetArrayItem(params, j);
+                            if (item && cJSON_IsNumber(item)) {
+                                instance->params[j] = (float)item->valuedouble;
+                            }
+                        }
+                    }
+                }
             }
         }
+    } else {
+        // Legacy format: single script
+        cJSON* name = cJSON_GetObjectItem(json, "name");
+        cJSON* params = cJSON_GetObjectItem(json, "params");
+        
+        if (name && cJSON_IsString(name)) {
+            struct ScriptInstance* instance = AddScriptInstance(comp, name->valuestring);
+            if (instance && params && cJSON_IsArray(params)) {
+                int count = cJSON_GetArraySize(params);
+                if (count > 16) count = 16;
+                instance->param_count = count;
+                for (int i = 0; i < count; i++) {
+                    cJSON* item = cJSON_GetArrayItem(params, i);
+                    if (item && cJSON_IsNumber(item)) {
+                        instance->params[i] = (float)item->valuedouble;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void ParseBackgroundComponent(cJSON* json, struct BackgroundComponent* comp) {
+    if (!json || !comp) return;
+
+    cJSON* color = cJSON_GetObjectItem(json, "color");
+    cJSON* skybox = cJSON_GetObjectItem(json, "skybox");
+    cJSON* use_skybox = cJSON_GetObjectItem(json, "use_skybox");
+
+    if (color) ParseVec3(color, comp->color);
+    if (skybox && cJSON_IsString(skybox)) {
+        strncpy(comp->skybox_path, skybox->valuestring, sizeof(comp->skybox_path) - 1);
+        comp->skybox_path[sizeof(comp->skybox_path) - 1] = '\0';
+    }
+    if (use_skybox && cJSON_IsBool(use_skybox)) {
+        comp->use_skybox = cJSON_IsTrue(use_skybox);
+    } else if (comp->skybox_path[0] != '\0') {
+        comp->use_skybox = 1;
     }
 }
 
@@ -293,7 +399,7 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
         if (script) {
             AddLEComponent(&level->entity_table, &level->components, handle, Component_Script);
             struct ScriptComponent* comp = GetLEScript(&level->entity_table, &level->components, handle);
-            if (comp) ParseScriptComponent(script, comp);
+            if (comp) ParseScriptComponent(script, comp, level);
         }
     }
     
@@ -346,6 +452,11 @@ int LoadLevel(struct LevelData* level, const char* path) {
         } else {
             level->mode = LevelMode_3D;
         }
+    }
+
+    cJSON* background = cJSON_GetObjectItem(root, "background");
+    if (background && cJSON_IsObject(background)) {
+        ParseBackgroundComponent(background, &level->components.background);
     }
     
     // Parse entities

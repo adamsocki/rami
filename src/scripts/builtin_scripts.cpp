@@ -23,17 +23,20 @@ void RotatorScript_Init(struct LEEntity* self, struct LevelData* level) {
 
 void RotatorScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
     // Get transform component
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     if (!transform) return;
     
     // Get script component for params
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
-    if (!script) return;
+    if (!script || script->instance_count == 0) return;
     
-    float speed_x = script->params[0];
-    float speed_y = script->params[1];
-    float speed_z = script->params[2];
+    // Use first instance for params (legacy compatibility)
+    float speed_x = script->instances[0].params[0];
+    float speed_y = script->instances[0].params[1];
+    float speed_z = script->instances[0].params[2];
+
+    float x = transform->rotation[0];
     
     // Convert degrees to radians and apply rotation
     float deg_to_rad = (float)(M_PI / 180.0);
@@ -56,14 +59,14 @@ void RotatorScript_Update(struct LEEntity* self, struct LevelData* level, float 
 // ============================================================================
 
 void OscillatorScript_Init(struct LEEntity* self, struct LevelData* level) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
-    if (!script || !transform) return;
+    if (!script || !transform || script->instance_count == 0) return;
     
     // Allocate and store start position
-    struct OscillatorData* data = (struct OscillatorData*)script->script_data;
+    struct OscillatorData* data = (struct OscillatorData*)script->instances[0].script_data;
     if (data) {
         data->start_position[0] = transform->position[0];
         data->start_position[1] = transform->position[1];
@@ -75,19 +78,20 @@ void OscillatorScript_Init(struct LEEntity* self, struct LevelData* level) {
 }
 
 void OscillatorScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
-    if (!script || !transform || !script->script_data) return;
+    if (!script || !transform || script->instance_count == 0) return;
     
-    struct OscillatorData* data = (struct OscillatorData*)script->script_data;
+    struct OscillatorData* data = (struct OscillatorData*)script->instances[0].script_data;
+    if (!data) return;
     
-    float amp_x = script->params[0];
-    float amp_y = script->params[1];
-    float amp_z = script->params[2];
-    float freq = script->params[3];
-    float phase = script->params[4];
+    float amp_x = script->instances[0].params[0];
+    float amp_y = script->instances[0].params[1];
+    float amp_z = script->instances[0].params[2];
+    float freq = script->instances[0].params[3];
+    float phase = script->instances[0].params[4];
     
     data->time += dt;
     float wave = sinf(data->time * freq * 2.0f * (float)M_PI + phase);
@@ -102,34 +106,42 @@ void OscillatorScript_Update(struct LEEntity* self, struct LevelData* level, flo
 // ============================================================================
 
 void PlayerScript_Init(struct LEEntity* self, struct LevelData* level) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     
-    if (!script || !script->script_data) return;
+    if (!script || script->instance_count == 0) return;
     
-    struct PlayerData* data = (struct PlayerData*)script->script_data;
+    struct PlayerData* data = (struct PlayerData*)script->instances[0].script_data;
+    if (!data) return;
+    
     memset(data, 0, sizeof(struct PlayerData));
     data->grounded = 1;  // Start grounded
+    data->velocity[0] = 0.0f;
+    data->velocity[1] = 0.0f;
+    data->velocity[2] = 0.0f;
     
     LOG_SYSTEM("Player controller initialized for entity '%s'\n", self->name);
 }
 
 void PlayerScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
-    if (!script || !transform || !script->script_data) return;
+    if (!script || !transform || script->instance_count == 0) return;
     if (!rami || !rami->window) return;
     
-    struct PlayerData* data = (struct PlayerData*)script->script_data;
+    struct PlayerData* data = (struct PlayerData*)script->instances[0].script_data;
+    if (!data) return;
     
-    float move_speed = script->params[0];
-    float jump_force = script->params[1];
-    float gravity = script->params[2];
+    float move_speed = script->instances[0].params[0];
+    float jump_force = script->instances[0].params[1];
+    float gravity = script->instances[0].params[2];
     
     if (move_speed <= 0) move_speed = 5.0f;
     if (gravity <= 0) gravity = 20.0f;
+
+    
     
     // Input
     float move_x = 0.0f;
@@ -180,15 +192,15 @@ void PlayerScript_Update(struct LEEntity* self, struct LevelData* level, float d
 // ============================================================================
 
 void LookAtScript_Update(struct LEEntity* self, struct LevelData* level, float dt) {
-    struct LEEntityHandle handle = MakeLEEntityHandle(self->id, self->generation);
+    struct LEEntityHandle handle = MakeLEEntityHandle(self->index, self->generation);
     struct ScriptComponent* script = GetLEScript(&level->entity_table, &level->components, handle);
     struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
     
-    if (!script || !transform) return;
+    if (!script || !transform || script->instance_count == 0) return;
     
-    float target_x = script->params[0];
-    float target_y = script->params[1];
-    float target_z = script->params[2];
+    float target_x = script->instances[0].params[0];
+    float target_y = script->instances[0].params[1];
+    float target_z = script->instances[0].params[2];
     
     // Calculate direction to target
     float dx = target_x - transform->position[0];
@@ -257,7 +269,7 @@ void RegisterBuiltinScripts(void) {
         struct ScriptInfo info = CreateScriptInfo("PlayerController", "Basic WASD + jump player movement");
         AddScriptParamFloat(&info, "move_speed", 5.0f, 0.0f, 50.0f, "Movement speed");
         AddScriptParamFloat(&info, "jump_force", 10.0f, 0.0f, 50.0f, "Jump force");
-        AddScriptParamFloat(&info, "gravity", 20.0f, 0.0f, 100.0f, "Gravity strength");
+        AddScriptParamFloat(&info, "gravity", 10.0f, 0.0f, 100.0f, "Gravity strength");
         info.init = PlayerScript_Init;
         info.update = PlayerScript_Update;
         info.script_data_size = sizeof(struct PlayerData);

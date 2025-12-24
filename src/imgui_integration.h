@@ -23,4 +23,9 @@ void RenderImGuiDrawData(VkCommandBuffer command_buffer);
 int ImGuiWantCaptureMouse(void);
 int ImGuiWantCaptureKeyboard(void);
 
+void ToggleEditorTheme(void);
+int IsLightThemeActive(void);
+void SaveEditorLayout(void);
+void LoadEditorLayout(void);
+
 #endif

@@ -6,7 +6,9 @@
       "Bash(git clone:*)",
       "Bash(cmake:*)",
       "Bash(make:*)",
-      "Bash(./rami)"
+      "Bash(./rami)",
+      "Bash(wc:*)",
+      "Bash(tree:*)"
     ],
     "deny": [],
     "ask": []

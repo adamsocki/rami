@@ -211,7 +211,7 @@ static void fill_gpu_light(struct LevelData* level, struct LEEntityHandle handle
     out_light->params[0] = inner_cos;
     out_light->params[1] = outer_cos;
     out_light->params[2] = light->falloff;
-    out_light->params[3] = (light->enabled && light->header.enabled) ? 1.0f : 0.0f;
+    out_light->params[3] = light->header.enabled ? 1.0f : 0.0f;
 }
 
 struct LightGatherContext {
@@ -231,7 +231,7 @@ static void gather_lights_iter(struct LEEntity* entity, struct LEEntityHandle ha
     struct TransformComponent* transform = GetLETransform(&ctx->level->entity_table, &ctx->level->components, handle);
     if (!light || !transform) return;
 
-    if (!light->enabled || !light->header.enabled) return;
+    if (!light->header.enabled) return;
     if (light->intensity <= 0.0001f) return;
 
     float priority = 0.0f;

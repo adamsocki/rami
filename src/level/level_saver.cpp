@@ -1,6 +1,8 @@
 #include "level_data.h"
 #include "../log.h"
 #include "../../external/cjson/cJSON.h"
+#include "entity_reference_serializer.h"
+#include "../scripts/script_registry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +110,21 @@ static cJSON* SerializeRender(struct LERenderComponent* comp) {
     return json;
 }
 
+static cJSON* SerializeBackground(struct BackgroundComponent* comp) {
+    if (!comp) return NULL;
+
+    cJSON* json = cJSON_CreateObject();
+    cJSON_AddItemToObject(json, "color", CreateVec3(comp->color[0], comp->color[1], comp->color[2]));
+    if (comp->skybox_path[0] != '\0') {
+        cJSON_AddStringToObject(json, "skybox", comp->skybox_path);
+    }
+    if (comp->use_skybox) {
+        cJSON_AddBoolToObject(json, "use_skybox", 1);
+    }
+
+    return json;
+}
+
 // Serialize collider component
 static cJSON* SerializeCollider(struct ColliderComponent* comp) {
     if (!comp) return NULL;
@@ -182,23 +199,74 @@ static cJSON* SerializeLight(struct LightComponent* comp) {
 }
 
 // Serialize script component
-static cJSON* SerializeScript(struct ScriptComponent* comp) {
-    if (!comp) return NULL;
-    
+static cJSON* SerializeScript(struct ScriptComponent* comp, struct LevelData* level) {
+    if (!comp || !level) return NULL;
+
     cJSON* json = cJSON_CreateObject();
-    
-    if (comp->script_name[0] != '\0') {
-        cJSON_AddStringToObject(json, "name", comp->script_name);
-    }
-    
-    if (comp->param_count > 0) {
-        cJSON* params = cJSON_CreateArray();
-        for (int i = 0; i < comp->param_count; i++) {
-            cJSON_AddItemToArray(params, cJSON_CreateNumber(comp->params[i]));
+
+    // New format: array of script instances
+    if (comp->instance_count > 0) {
+        cJSON* scripts_array = cJSON_CreateArray();
+
+        for (int i = 0; i < comp->instance_count; i++) {
+            struct ScriptInstance* instance = &comp->instances[i];
+
+            cJSON* script_obj = cJSON_CreateObject();
+
+            if (instance->script_name[0] != '\0') {
+                cJSON_AddStringToObject(script_obj, "name", instance->script_name);
+            }
+
+            // Serialize parameters - check if any are entity references
+            if (instance->param_count > 0) {
+                cJSON* params = cJSON_CreateArray();
+
+                // Get script info to check parameter types
+                struct ScriptInfo* script_info = FindScript(instance->script_name);
+
+                if (script_info) {
+                    // Iterate through defined parameters, not raw param array
+                    int param_idx = 0;
+                    for (int j = 0; j < script_info->param_count; j++) {
+                        struct ScriptParamDef* param_def = &script_info->params[j];
+
+                        if (param_def->type >= ParamType_EntityRef) {
+                            // Entity reference parameter - decode and serialize as object
+                            struct EntityReference ref = DecodeEntityReferenceFromParams(
+                                instance, param_idx, param_def->component_filter);
+                            cJSON* ref_obj = SerializeEntityReference(&ref, level);
+                            cJSON_AddItemToArray(params, ref_obj);
+                            param_idx += 2;  // Entity refs use 2 param slots
+                        } else if (param_def->type == ParamType_Vec3) {
+                            // Vec3 parameter - serialize as 3 separate numbers
+                            cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[param_idx]));
+                            cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[param_idx + 1]));
+                            cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[param_idx + 2]));
+                            param_idx += 3;  // Vec3 uses 3 param slots
+                        } else {
+                            // Regular parameter - serialize as number
+                            cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[param_idx]));
+                            param_idx++;
+                        }
+                    }
+                } else {
+                    // Fallback: script info not found, serialize all params as numbers
+                    LOG_SYSTEM("Warning: Script info not found for '%s', serializing params as raw numbers\n",
+                               instance->script_name);
+                    for (int j = 0; j < instance->param_count; j++) {
+                        cJSON_AddItemToArray(params, cJSON_CreateNumber(instance->params[j]));
+                    }
+                }
+
+                cJSON_AddItemToObject(script_obj, "params", params);
+            }
+
+            cJSON_AddItemToArray(scripts_array, script_obj);
         }
-        cJSON_AddItemToObject(json, "params", params);
+
+        cJSON_AddItemToObject(json, "scripts", scripts_array);
     }
-    
+
     return json;
 }
 
@@ -267,7 +335,7 @@ static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, 
     if (entity->component_mask & Component_Script) {
         struct ScriptComponent* comp = GetLEScript(&level->entity_table, &level->components, handle);
         if (comp) {
-            cJSON_AddItemToObject(components, "script", SerializeScript(comp));
+            cJSON_AddItemToObject(components, "script", SerializeScript(comp, level));
         }
     }
     
@@ -289,6 +357,8 @@ int SaveLevel(struct LevelData* level, const char* path) {
     cJSON_AddStringToObject(root, "id", level->id);
     cJSON_AddNumberToObject(root, "version", level->version);
     cJSON_AddStringToObject(root, "mode", level->mode == LevelMode_2D ? "2D" : "3D");
+
+    cJSON_AddItemToObject(root, "background", SerializeBackground(&level->components.background));
     
     // Create entities array
     cJSON* entities = cJSON_CreateArray();
@@ -297,7 +367,7 @@ int SaveLevel(struct LevelData* level, const char* path) {
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
         struct LEEntity* entity = &level->entity_table.entities[i];
         if (entity->id != 0) {
-            struct LEEntityHandle handle = MakeLEEntityHandle(entity->id, entity->generation);
+            struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
             cJSON* entity_json = SerializeEntity(level, entity, handle);
             if (entity_json) {
                 cJSON_AddItemToArray(entities, entity_json);

@@ -29,6 +29,7 @@ set(CORE_SOURCES
     src/core/game_manager.cpp
     src/core/component.cpp
     src/core/le_entity.cpp
+    src/core/entity_reference.cpp
     src/core/event.cpp
     src/core/model_cache.cpp
 )
@@ -43,10 +44,23 @@ set(SYSTEM_SOURCES
     src/systems/transition_system.cpp
 )
 
-# Script sources
-set(SCRIPT_SOURCES
+# Script sources (Core - Registry & Loader)
+set(SCRIPT_CORE_SOURCES
     src/scripts/script_registry.cpp
+    src/scripts/script_library.cpp
+    src/scripts/script_entity_ref.cpp
+)
+
+# Script sources (Game - Implementations)
+file(GLOB_RECURSE CUSTOM_SCRIPT_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/scripts/custom/*.cpp"
+)
+
+set(SCRIPT_GAME_SOURCES
     src/scripts/builtin_scripts.cpp
+    src/scripts/game_scripts.cpp
+    src/scripts/custom_scripts.cpp
+    ${CUSTOM_SCRIPT_SOURCES}
 )
 
 # Editor sources
@@ -56,6 +70,7 @@ set(EDITOR_SOURCES
     src/editor/asset_browser.cpp
     src/editor/undo_redo.cpp
     src/editor/debug_render.cpp
+    src/editor/entity_picker.cpp
 )
 
 # Level sources
@@ -64,6 +79,13 @@ set(LEVEL_SOURCES
     src/level/level_loader.cpp
     src/level/level_saver.cpp
     src/level/world_graph.cpp
+    src/level/entity_reference_serializer.cpp
+)
+
+# Project sources
+set(PROJECT_SOURCES
+    src/project/project_data.cpp
+    src/project/project_manager.cpp
 )
 
 # Platform sources (macOS)
@@ -77,30 +99,52 @@ set(CARTRIDGE_SOURCES
     src/cartridges/template_cartridge.cpp
     src/cartridges/cube_garden_cartridge.cpp
     src/cartridges/level_editor_cartridge.cpp
+    src/cartridges/game_cartridges.cpp
 )
 
-# Source files
-set(SOURCES
-    src/main.cpp
+# Game library sources (scripts + cartridges)
+set(GAME_LIBRARY_SOURCES
+    ${SCRIPT_GAME_SOURCES}
+    ${CARTRIDGE_SOURCES}
+)
+
+# Engine library sources (core + systems + level + project + scripts + math + gltf + editor + platform + imgui)
+set(ENGINE_LIBRARY_SOURCES
+    ${CORE_SOURCES}
+    ${SYSTEM_SOURCES}
+    ${LEVEL_SOURCES}
+    ${PROJECT_SOURCES}
+    ${SCRIPT_CORE_SOURCES}
+    ${CJSON_SOURCES}
+    ${PLATFORM_SOURCES}
+    ${IMGUI_SOURCES}
+    src/math_util.cpp
+    src/gltf_loader.cpp
+    ${EDITOR_SOURCES}
+    src/editor/script_watcher.cpp
     src/rami.cpp
     src/game.cpp
     src/window.cpp
     src/vulkan.cpp
     src/entity.cpp
     src/camera.cpp
-    src/math_util.cpp
-    src/gltf_loader.cpp
     src/imgui_integration.cpp
     src/cartridge.cpp
-    ${CORE_SOURCES}
-    ${SYSTEM_SOURCES}
-    ${SCRIPT_SOURCES}
-    ${EDITOR_SOURCES}
-    ${LEVEL_SOURCES}
-    ${CARTRIDGE_SOURCES}
-    ${PLATFORM_SOURCES}
-    ${CJSON_SOURCES}
-    ${IMGUI_SOURCES}
+)
+
+# Create engine library (shared)
+add_library(rami_engine SHARED
+    ${ENGINE_LIBRARY_SOURCES}
+)
+
+# Create game library (shared)
+add_library(rami_game SHARED
+    ${GAME_LIBRARY_SOURCES}
+)
+
+# Source files for main executable
+set(SOURCES
+    src/main.cpp
 )
 
 # Create executable
@@ -108,6 +152,24 @@ add_executable(rami ${SOURCES})
 
 # Include external dependencies (cgltf, stb_image, imgui, cjson)
 target_include_directories(rami PRIVATE
+    ${CMAKE_SOURCE_DIR}/external
+    ${CMAKE_SOURCE_DIR}/external/imgui
+    ${CMAKE_SOURCE_DIR}/external/imgui/backends
+    ${CMAKE_SOURCE_DIR}/external/cjson
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+# Include directories for engine library
+target_include_directories(rami_engine PRIVATE
+    ${CMAKE_SOURCE_DIR}/external
+    ${CMAKE_SOURCE_DIR}/external/imgui
+    ${CMAKE_SOURCE_DIR}/external/imgui/backends
+    ${CMAKE_SOURCE_DIR}/external/cjson
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+# Include directories for game library
+target_include_directories(rami_game PRIVATE
     ${CMAKE_SOURCE_DIR}/external
     ${CMAKE_SOURCE_DIR}/external/imgui
     ${CMAKE_SOURCE_DIR}/external/imgui/backends
@@ -157,11 +219,19 @@ find_package(Vulkan REQUIRED)
 if(APPLE)
     find_library(COCOA_LIBRARY Cocoa)
     target_compile_definitions(rami PRIVATE GL_SILENCE_DEPRECATION)
-    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan ${COCOA_LIBRARY})
+    target_compile_definitions(rami_engine PRIVATE GL_SILENCE_DEPRECATION)
+    target_compile_definitions(rami_game PRIVATE GL_SILENCE_DEPRECATION)
+    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan ${COCOA_LIBRARY} rami_engine rami_game)
+    target_link_libraries(rami_engine PRIVATE glfw Vulkan::Vulkan ${COCOA_LIBRARY})
+    target_link_libraries(rami_game PRIVATE rami_engine glfw ${COCOA_LIBRARY})
 elseif(UNIX)
-    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan)
+    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan rami_engine rami_game)
+    target_link_libraries(rami_engine PRIVATE glfw Vulkan::Vulkan)
+    target_link_libraries(rami_game PRIVATE rami_engine glfw)
 elseif(WIN32)
-    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan)
+    target_link_libraries(rami PRIVATE glfw Vulkan::Vulkan rami_engine rami_game)
+    target_link_libraries(rami_engine PRIVATE glfw Vulkan::Vulkan)
+    target_link_libraries(rami_game PRIVATE rami_engine glfw)
 endif()
 
 # Debug flags

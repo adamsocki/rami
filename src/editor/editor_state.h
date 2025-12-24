@@ -4,6 +4,7 @@
 #include "../core/le_entity.h"
 #include "../core/game_manager.h"
 #include "../level/level_data.h"
+#include "../project/project_data.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,6 +75,7 @@ struct EditorState {
     
     // Level reference
     struct LevelData* level;
+    struct ProjectData* project;
     char current_level_path[256];
     int unsaved_changes;
     
@@ -82,6 +84,7 @@ struct EditorState {
     int show_property_panel;
     int show_asset_browser;
     int show_level_settings;
+    int show_project_explorer;
     int show_debug_panel;         // F3 toggle - debug info and visualization controls
     
     // Entity list filter
@@ -97,6 +100,9 @@ struct EditorState {
 // Global editor state
 extern struct EditorState g_editor_state;
 
+// Global reload requested flag for hot-reload
+extern int g_reload_requested;
+
 // Editor initialization
 void InitEditorState(void);
 void CleanupEditorState(void);
@@ -109,8 +115,10 @@ int IsEditorActive(void);
 // Level management
 void EditorNewLevel(void);
 void EditorLoadLevel(const char* path);
+int EditorLoadProjectLevel(int level_index);
 void EditorSaveLevel(void);
 void EditorSaveLevelAs(const char* path);
+int EditorSaveProjectLevel(void);
 
 // Selection
 void SelectEntity(struct LEEntityHandle handle);

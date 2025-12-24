@@ -5,6 +5,7 @@
 #include "../core/le_entity.h"
 #include "../level/level_data.h"
 #include "../level/world_graph.h"
+#include "../project/project_data.h"
 #include "../systems/camera_system.h"
 #include "../systems/light_system.h"
 #include "../systems/script_system.h"
@@ -18,38 +19,82 @@
 #include "../editor/editor_ui.h"
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
+#include "../editor/entity_picker.h"
 #include "../platform/file_dialog.h"
 #include "../vulkan.h"
 #include "../../external/imgui/imgui.h"
 #include <GLFW/glfw3.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
-// Level editor state
-static struct GameManager g_game_manager;
-static struct LevelData g_level_data;
-static int g_initialized = 0;
+struct LevelEditorCartridgeState {
+    int initialized;
+    struct GameManager gameManager;
+    struct LevelData levelData;
+    struct ProjectData projectData;
+    int lastTabState;
+    double lastMouseX;
+    double lastMouseY;
+    int mouseCaptured;
+    char lastEnvPath[256];
+    int lastEnvEnabled;
+};
 
-// Input state
-static int g_last_tab_state = GLFW_RELEASE;
-static double g_last_mouse_x = 0;
-static double g_last_mouse_y = 0;
-static int g_mouse_captured = 0;
-static char g_last_env_path[256] = "";
-static int g_last_env_enabled = -1;
+static struct LevelEditorCartridgeState* GetLevelEditorState(void) {
+    if (!rami) return NULL;
+    struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
+    if (!cartridge) return NULL;
+    return (struct LevelEditorCartridgeState*)cartridge->state;
+}
 
-static void update_environment_from_background(void) {
-    struct BackgroundComponent* bg = &g_level_data.components.background;
+static void AttachLevelEditorState(struct LevelEditorCartridgeState* state) {
+    if (!state) return;
+
+    g_editor_state.level = &state->levelData;
+    g_editor_state.project = &state->projectData;
+    SetUndoRedoLevel(&state->levelData);
+
+    g_camera_system.level = &state->levelData;
+    g_light_system.level = &state->levelData;
+    g_script_system.level = &state->levelData;
+    g_event_system.level = &state->levelData;
+    g_event_system.game_manager = &state->gameManager;
+    g_physics_system.level = &state->levelData;
+    g_physics_system.game_manager = &state->gameManager;
+    g_transition_system.level = &state->levelData;
+    g_transition_system.game_manager = &state->gameManager;
+    g_world_graph.current_level = &state->levelData;
+}
+
+static struct LevelEditorCartridgeState* CreateLevelEditorState(void) {
+    struct LevelEditorCartridgeState* state =
+        (struct LevelEditorCartridgeState*)malloc(sizeof(struct LevelEditorCartridgeState));
+    if (!state) {
+        fprintf(stderr, "Failed to allocate LevelEditorCartridgeState\n");
+        return NULL;
+    }
+
+    memset(state, 0, sizeof(struct LevelEditorCartridgeState));
+    state->lastTabState = GLFW_RELEASE;
+    state->lastEnvEnabled = -1;
+    return state;
+}
+
+static void UpdateEnvironmentFromBackground(struct LevelEditorCartridgeState* state) {
+    if (!state) return;
+
+    struct BackgroundComponent* bg = &state->levelData.components.background;
     int enabled = (bg->use_skybox && bg->skybox_path[0] != '\0') ? 1 : 0;
     int reload = 0;
 
     if (enabled) {
-        if (g_last_env_enabled != 1 ||
-            strncmp(bg->skybox_path, g_last_env_path, sizeof(g_last_env_path)) != 0) {
+        if (state->lastEnvEnabled != 1 ||
+            strncmp(bg->skybox_path, state->lastEnvPath, sizeof(state->lastEnvPath)) != 0) {
             reload = 1;
         }
     } else {
-        if (g_last_env_enabled != 0) {
+        if (state->lastEnvEnabled != 0) {
             ResetEnvironmentPrefiltered();
         }
     }
@@ -61,87 +106,113 @@ static void update_environment_from_background(void) {
         }
     }
 
-    g_last_env_enabled = enabled;
-    strncpy(g_last_env_path, bg->skybox_path, sizeof(g_last_env_path) - 1);
-    g_last_env_path[sizeof(g_last_env_path) - 1] = '\0';
+    state->lastEnvEnabled = enabled;
+    strncpy(state->lastEnvPath, bg->skybox_path, sizeof(state->lastEnvPath) - 1);
+    state->lastEnvPath[sizeof(state->lastEnvPath) - 1] = '\0';
 }
 
 void LevelEditorCartridgeInit(void) {
     LOG_SYSTEM("Level Editor Cartridge initializing...\n");
+
+    struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
+    if (!cartridge) {
+        fprintf(stderr, "Level Editor Cartridge init failed: no active cartridge\n");
+        return;
+    }
+
+    struct LevelEditorCartridgeState* state = (struct LevelEditorCartridgeState*)cartridge->state;
+    if (!state) {
+        state = CreateLevelEditorState();
+        if (!state) return;
+        cartridge->state = state;
+    }
+
+    if (state->initialized) {
+        AttachLevelEditorState(state);
+        LOG_SYSTEM("Level Editor Cartridge already initialized\n");
+        return;
+    }
     
     // Initialize script registry and register built-in scripts
     InitScriptRegistry();
     RegisterBuiltinScripts();
     
     // Initialize game manager
-    InitGameManager(&g_game_manager);
+    InitGameManager(&state->gameManager);
     
     // Initialize world graph
     InitWorldGraph();
     
     // Register systems
-    RegisterCameraSystem(&g_game_manager);
-    RegisterLightSystem(&g_game_manager);
-    RegisterScriptSystem(&g_game_manager);
-    RegisterPhysicsSystem(&g_game_manager);
-    RegisterEventSystem(&g_game_manager);
-    RegisterTransitionSystem(&g_game_manager);
+    RegisterCameraSystem(&state->gameManager);
+    RegisterLightSystem(&state->gameManager);
+    RegisterScriptSystem(&state->gameManager);
+    RegisterPhysicsSystem(&state->gameManager);
+    RegisterEventSystem(&state->gameManager);
+    RegisterTransitionSystem(&state->gameManager);
     
     // Mark camera system as always running (not play-only)
-    SetSystemPlayOnly(&g_game_manager, "CameraSystem", 0);
+    SetSystemPlayOnly(&state->gameManager, "CameraSystem", 0);
     
     // Initialize all systems
-    InitAllSystems(&g_game_manager);
+    InitAllSystems(&state->gameManager);
     
     // Initialize level data
-    InitLevelData(&g_level_data);
+    InitLevelData(&state->levelData);
+
+    // Initialize project data
+    InitProjectData(&state->projectData);
     
     // Initialize editor state
     InitEditorState();
-    g_editor_state.level = &g_level_data;
-    
+    g_editor_state.level = &state->levelData;
+    g_editor_state.project = &state->projectData;
+
+    // Initialize entity picker
+    InitEntityPicker();
+
     // Initialize asset browser
     InitAssetBrowser();
     
     // Initialize undo/redo system
     InitUndoRedo();
-    SetUndoRedoLevel(&g_level_data);
+    SetUndoRedoLevel(&state->levelData);
 
     // Model cache for glTF assets referenced by render components
     InitModelCache();
     
     // Link camera system to level
-    g_camera_system.level = &g_level_data;
+    g_camera_system.level = &state->levelData;
     
     // Link light system to level
-    g_light_system.level = &g_level_data;
+    g_light_system.level = &state->levelData;
 
     // Link script system to level
-    g_script_system.level = &g_level_data;
+    g_script_system.level = &state->levelData;
     
     // Link event system to level and game manager
-    g_event_system.level = &g_level_data;
-    g_event_system.game_manager = &g_game_manager;
+    g_event_system.level = &state->levelData;
+    g_event_system.game_manager = &state->gameManager;
     
     // Link physics system to level and game manager
-    g_physics_system.level = &g_level_data;
-    g_physics_system.game_manager = &g_game_manager;
+    g_physics_system.level = &state->levelData;
+    g_physics_system.game_manager = &state->gameManager;
     
     // Link transition system to level and game manager
-    g_transition_system.level = &g_level_data;
-    g_transition_system.game_manager = &g_game_manager;
+    g_transition_system.level = &state->levelData;
+    g_transition_system.game_manager = &state->gameManager;
     
     // Link world graph to current level
-    g_world_graph.current_level = &g_level_data;
+    g_world_graph.current_level = &state->levelData;
     
     // Start in editor mode
-    SetEditorActive(&g_game_manager, 1);
+    SetEditorActive(&state->gameManager, 1);
     
     // Create a default camera entity
-    struct LEEntityHandle camera_handle = CreateCameraEntity(&g_level_data, "MainCamera", 
+    struct LEEntityHandle camera_handle = CreateCameraEntity(&state->levelData, "MainCamera", 
                                                               CameraMode_Free, 0, 5, 10);
-    struct CameraComponent* cam = GetLECamera(&g_level_data.entity_table, 
-                                              &g_level_data.components, 
+    struct CameraComponent* cam = GetLECamera(&state->levelData.entity_table, 
+                                              &state->levelData.components, 
                                               camera_handle);
     if (cam) {
         cam->is_active = 1;
@@ -149,32 +220,37 @@ void LevelEditorCartridgeInit(void) {
     SetActiveLevelCamera(camera_handle);
     
     // Create some default entities for testing
-    CreatePropEntity(&g_level_data, "Ground", "", 0, -0.5f, 0);
+    CreatePropEntity(&state->levelData, "Ground", "", 0, -0.5f, 0);
     
     // Clear modified flag since this is initial setup
-    ClearLevelModified(&g_level_data);
+    ClearLevelModified(&state->levelData);
     g_editor_state.unsaved_changes = 0;
     
-    g_initialized = 1;
+    state->initialized = 1;
     
     LOG_SYSTEM("Level Editor Cartridge initialized\n");
 }
 
 void LevelEditorCartridgeUpdate(void) {
-    if (!g_initialized) return;
+    struct LevelEditorCartridgeState* state = GetLevelEditorState();
+    if (!state || !state->initialized) return;
+    
+    // Process script reload at a safe point
+    ProcessScriptReload(&state->gameManager, &state->levelData);
     
     // Update game manager (which updates all systems)
-    UpdateAllSystems(&g_game_manager, (float)rami->deltaTime);
+    UpdateAllSystems(&state->gameManager, (float)rami->deltaTime);
 }
 
 void LevelEditorCartridgeRender(void) {
-    if (!g_initialized) return;
+    struct LevelEditorCartridgeState* state = GetLevelEditorState();
+    if (!state || !state->initialized) return;
     
     // Set background color
-    rami->backgroundColor[0] = g_level_data.components.background.color[0];
-    rami->backgroundColor[1] = g_level_data.components.background.color[1];
-    rami->backgroundColor[2] = g_level_data.components.background.color[2];
-    update_environment_from_background();
+    rami->backgroundColor[0] = state->levelData.components.background.color[0];
+    rami->backgroundColor[1] = state->levelData.components.background.color[1];
+    rami->backgroundColor[2] = state->levelData.components.background.color[2];
+    UpdateEnvironmentFromBackground(state);
     
     // Render editor UI
     if (rami->imguiInitialized) {
@@ -207,7 +283,7 @@ void LevelEditorCartridgeRender(void) {
             float cam_pos[3];
             GetCameraPosition(cam_pos);
             ImGui::Text("Camera: %.1f, %.1f, %.1f", cam_pos[0], cam_pos[1], cam_pos[2]);
-            ImGui::Text("Entities: %d", GetLEEntityCount(&g_level_data.entity_table));
+            ImGui::Text("Entities: %d", GetLEEntityCount(&state->levelData.entity_table));
         }
         ImGui::End();
     }
@@ -217,14 +293,15 @@ void LevelEditorCartridgeRender(void) {
 }
 
 void LevelEditorCartridgeInput(void) {
-    if (!g_initialized || !rami) return;
+    struct LevelEditorCartridgeState* state = GetLevelEditorState();
+    if (!state || !state->initialized || !rami) return;
     
     // Toggle editor mode with Tab
     int tab_state = glfwGetKey(rami->window, GLFW_KEY_TAB);
-    if (tab_state == GLFW_PRESS && g_last_tab_state == GLFW_RELEASE) {
-        EditorToggleMode(&g_game_manager);
+    if (tab_state == GLFW_PRESS && state->lastTabState == GLFW_RELEASE) {
+        EditorToggleMode(&state->gameManager);
     }
-    g_last_tab_state = tab_state;
+    state->lastTabState = tab_state;
     
     // Editor-specific input
     if (IsEditorActive()) {
@@ -331,20 +408,20 @@ void LevelEditorCartridgeInput(void) {
 
         // Right mouse button for camera rotation
         if (rami->mouseButtonRight) {
-            if (!g_mouse_captured) {
-                g_mouse_captured = 1;
-                g_last_mouse_x = rami->mouseX;
-                g_last_mouse_y = rami->mouseY;
+            if (!state->mouseCaptured) {
+                state->mouseCaptured = 1;
+                state->lastMouseX = rami->mouseX;
+                state->lastMouseY = rami->mouseY;
             } else {
-                double dx = rami->mouseX - g_last_mouse_x;
-                double dy = g_last_mouse_y - rami->mouseY;  // Inverted
-                g_last_mouse_x = rami->mouseX;
-                g_last_mouse_y = rami->mouseY;
+                double dx = rami->mouseX - state->lastMouseX;
+                double dy = state->lastMouseY - rami->mouseY;  // Inverted
+                state->lastMouseX = rami->mouseX;
+                state->lastMouseY = rami->mouseY;
                 
                 RotateEditorCamera((float)dx, (float)dy);
             }
         } else {
-            g_mouse_captured = 0;
+            state->mouseCaptured = 0;
         }
         
         // WASD camera movement (only when right mouse is held or no ImGui capture)
@@ -363,7 +440,7 @@ void LevelEditorCartridgeInput(void) {
         }
         
         // Transform selected entities with arrow keys
-        if (!ImGui::GetIO().WantCaptureKeyboard && g_editor_state.selected.id != 0) {
+        if (!ImGui::GetIO().WantCaptureKeyboard && g_editor_state.selected.index >= 0) {
             float move_speed = 0.1f;
             if (glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) {
                 move_speed = 1.0f;
@@ -417,17 +494,29 @@ void LevelEditorCartridgeInput(void) {
 
 void LevelEditorCartridgeCleanup(void) {
     LOG_SYSTEM("Level Editor Cartridge cleaning up...\n");
+
+    struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
+    struct LevelEditorCartridgeState* state = GetLevelEditorState();
+    if (!state) return;
     
     ClearModelCache();
     ClearUndoRedo();
     ClearAssetBrowser();
     CleanupEditorState();
-    ClearLevelData(&g_level_data);
-    CleanupGameManager(&g_game_manager);
+    ClearProjectData(&state->projectData);
+    ClearLevelData(&state->levelData);
+    CleanupGameManager(&state->gameManager);
     ClearScriptRegistry();
     ClearWorldGraph();
     
-    g_initialized = 0;
+    state->initialized = 0;
+    g_editor_state.level = NULL;
+    g_editor_state.project = NULL;
+
+    free(state);
+    if (cartridge) {
+        cartridge->state = NULL;
+    }
     
     LOG_SYSTEM("Level Editor Cartridge cleaned up\n");
 }

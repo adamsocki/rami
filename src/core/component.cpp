@@ -1,6 +1,9 @@
 #include "component.h"
+#include "entity_reference.h"
+#include "../scripts/script_registry.h"
 #include "../log.h"
 #include <string.h>
+#include <cstdlib>
 
 void InitComponentArrays(struct ComponentArrays* arrays) {
     if (!arrays) return;
@@ -89,6 +92,115 @@ void InitScriptComponent(struct ScriptComponent* comp) {
     comp->header.type = Component_Script;
     comp->header.category = Category_Logic;
     comp->header.enabled = 1;
+    comp->instances = NULL;
+    comp->instance_count = 0;
+    comp->instance_capacity = 0;
+}
+
+// Add a script instance to a script component
+struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name) {
+    if (!comp || !script_name) return NULL;
+
+    // Check if we need to grow the array
+    if (comp->instance_count >= comp->instance_capacity) {
+        int new_capacity = comp->instance_capacity == 0 ? 4 : comp->instance_capacity * 2;
+        struct ScriptInstance* new_instances = (struct ScriptInstance*)realloc(
+            comp->instances, new_capacity * sizeof(struct ScriptInstance)
+        );
+        if (!new_instances) {
+            LOG_ERROR("Failed to allocate script instances\n");
+            return NULL;
+        }
+        comp->instances = new_instances;
+        comp->instance_capacity = new_capacity;
+    }
+
+    // Initialize the new instance
+    struct ScriptInstance* instance = &comp->instances[comp->instance_count];
+    memset(instance, 0, sizeof(struct ScriptInstance));
+    strncpy(instance->script_name, script_name, sizeof(instance->script_name) - 1);
+    instance->script_name[sizeof(instance->script_name) - 1] = '\0';
+    instance->script_data = NULL;
+
+    // Initialize parameters based on script info
+    struct ScriptInfo* info = FindScript(script_name);
+    if (info) {
+        int param_idx = 0;
+        for (int i = 0; i < info->param_count && param_idx < 16; i++) {
+            struct ScriptParamDef* param_def = &info->params[i];
+
+            if (param_def->type >= ParamType_EntityRef) {
+                // Entity reference type - encode "none" reference (uses 2 param slots)
+                struct EntityReference none_ref = CreateEntityReferenceNone();
+                EncodeEntityReferenceInParams(instance, param_idx, &none_ref);
+                param_idx += 2;
+            } else if (param_def->type == ParamType_Vec3) {
+                // Vec3 uses 3 param slots
+                instance->params[param_idx++] = param_def->default_value;
+                instance->params[param_idx++] = param_def->default_value;
+                instance->params[param_idx++] = param_def->default_value;
+            } else {
+                // Regular parameter uses 1 slot
+                instance->params[param_idx++] = param_def->default_value;
+            }
+        }
+        instance->param_count = param_idx;
+    } else {
+        instance->param_count = 0;
+    }
+
+    comp->instance_count++;
+    return instance;
+}
+
+// Remove a script instance by index
+void RemoveScriptInstance(struct ScriptComponent* comp, int index) {
+    if (!comp || index < 0 || index >= comp->instance_count) return;
+    
+    // Free script data if allocated
+    if (comp->instances[index].script_data) {
+        free(comp->instances[index].script_data);
+    }
+    
+    // Shift remaining instances down
+    for (int i = index; i < comp->instance_count - 1; i++) {
+        comp->instances[i] = comp->instances[i + 1];
+    }
+    
+    comp->instance_count--;
+}
+
+// Free all script instances and their data
+void FreeScriptInstances(struct ScriptComponent* comp) {
+    if (!comp) return;
+    
+    for (int i = 0; i < comp->instance_count; i++) {
+        if (comp->instances[i].script_data) {
+            free(comp->instances[i].script_data);
+            comp->instances[i].script_data = NULL;
+        }
+    }
+    
+    if (comp->instances) {
+        free(comp->instances);
+        comp->instances = NULL;
+    }
+    
+    comp->instance_count = 0;
+    comp->instance_capacity = 0;
+}
+
+// Find a script instance by name
+struct ScriptInstance* FindScriptInstance(struct ScriptComponent* comp, const char* script_name) {
+    if (!comp || !script_name) return NULL;
+    
+    for (int i = 0; i < comp->instance_count; i++) {
+        if (strcmp(comp->instances[i].script_name, script_name) == 0) {
+            return &comp->instances[i];
+        }
+    }
+    
+    return NULL;
 }
 
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type) {

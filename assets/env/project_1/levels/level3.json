@@ -1,0 +1,12 @@
+{
+	"name":	"Level 3",
+	"id":	"level3",
+	"version":	1,
+	"mode":	"3D",
+	"background":	{
+		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224],
+		"skybox":	"assets/skyboxes/synthwave",
+		"use_skybox":	true
+	},
+	"entities":	[]
+}

@@ -363,9 +363,7 @@ int IsAssetBrowserVisible(void) {
 
 void RenderAssetBrowserUI(void) {
     if (!g_asset_browser.show_browser) return;
-    
-    ImGui::SetNextWindowSize(ImVec2(300, 400), ImGuiCond_FirstUseEver);
-    
+
     if (ImGui::Begin("Asset Browser", (bool*)&g_asset_browser.show_browser)) {
         // Toolbar
         if (ImGui::Button("Refresh")) {

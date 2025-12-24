@@ -233,8 +233,8 @@ void SavePersistentEntities(struct LevelData* level) {
         if (entity->component_mask & Component_Script) {
             int idx = entity->component_indices[2];
             memcpy(&data->script, &components->scripts[idx], sizeof(struct ScriptComponent));
-            // Note: script_data pointer is not preserved (scripts must reinitialize)
-            data->script.script_data = NULL;
+            // Note: script instances and their data pointers are not preserved (scripts must reinitialize)
+            // The instances array will be restored, but script_data pointers will be NULL
         }
         
         if (entity->component_mask & Component_Collider) {
@@ -291,7 +291,8 @@ void RestorePersistentEntities(struct LevelData* level) {
             AddLEComponent(&level->entity_table, &level->components, handle, Component_Script);
             int idx = entity->component_indices[2];
             memcpy(&level->components.scripts[idx], &data->script, sizeof(struct ScriptComponent));
-            level->components.scripts[idx].script_data = NULL;  // Script must reinitialize
+            // Note: script instances and their data pointers are not preserved (scripts must reinitialize)
+            // The instances array will be restored, but script_data pointers will be NULL
         }
         
         if (data->component_mask & Component_Collider) {
@@ -339,8 +340,8 @@ struct LEEntityHandle FindSpawnPoint(struct LevelData* level, const char* spawn_
         int spawn_idx = entity->component_indices[7];
         struct SpawnPointComponent* spawn = &components->spawn_points[spawn_idx];
         
-        if (strcmp(spawn->spawn_tag, spawn_tag) == 0) {
-            return MakeLEEntityHandle(entity->id, entity->generation);
+        if (spawn->header.enabled && strcmp(spawn->spawn_tag, spawn_tag) == 0) {
+            return MakeLEEntityHandle(entity->index, entity->generation);
         }
     }
     

@@ -1,0 +1,96 @@
+{
+	"name":	"Level 1",
+	"id":	"level1",
+	"version":	1,
+	"mode":	"3D",
+	"background":	{
+		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224]
+	},
+	"entities":	[{
+			"name":	"GameManager",
+			"tag":	"Manager",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 0]
+				},
+				"script":	{
+					"scripts":	[{
+							"name":	"PlayerController",
+							"params":	[5, 10, 20]
+						}]
+				}
+			}
+		}, {
+			"name":	"Player",
+			"tag":	"Player",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[-0.76080900430679321, 0, -2.5815043449401855]
+				},
+				"script":	{
+					"scripts":	[{
+							"name":	"PlayerController",
+							"params":	[5, 10, 20]
+						}, {
+							"name":	"FollowTargetScript",
+							"params":	[{
+									"entity_id":	5,
+									"handle_index":	4,
+									"handle_generation":	1,
+									"component_filter":	1
+								}, 0, 2, 1]
+						}]
+				}
+			}
+		}, {
+			"name":	"Enemy",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 7.0999999046325684]
+				},
+				"render":	{
+					"model":	"models/DamagedHelmet.glb"
+				}
+			}
+		}, {
+			"name":	"Empty",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 0]
+				},
+				"script":	{
+					"scripts":	[{
+							"name":	"FollowTargetScript",
+							"params":	[{
+									"entity_id":	0,
+									"handle_index":	-1,
+									"handle_generation":	0,
+									"component_filter":	1
+								}, 1, 0, 0]
+						}]
+				}
+			}
+		}, {
+			"name":	"Character",
+			"role":	"character",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, -5.8000001907348633]
+				},
+				"render":	{
+					"model":	"models/DamagedHelmet.glb"
+				},
+				"collider":	{
+					"type":	"capsule",
+					"radius":	0.5,
+					"height":	2
+				},
+				"script":	{
+				}
+			}
+		}]
+}
