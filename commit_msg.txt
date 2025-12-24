@@ -1,0 +1,16 @@
+chore: implement cross-entity reference system (Phase 5)
+
+- Add entity reference serializer and remapping logic for level save/load
+- Update level saver and loader to serialize entity references as JSON objects
+- Implement ImGui-based entity picker UI integrated into property inspector
+- Extend script parameter system with entity reference types and encoding/decoding functions
+- Add comprehensive test suites for reference resolution, serialization, and UI
+- Refactor core entity handling to use array indices instead of raw entity IDs
+- Update build configuration and cartridge initialization for new files
+- Fix Vulkan NDC coordinate system in projection matrices
+- Resolve various build warnings and deprecation warnings
+
+This commit finalizes Phase 5 of the cross-entity reference implementation,
+including serialization, editor UI, and script integration. All related files
+have been modified or created, and the implementation is now complete
+and ready for Phase 6 (examples and final testing).
