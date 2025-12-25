@@ -96,10 +96,14 @@ static void EnsureActiveLevelCamera(void) {
     }
 }
 
-static int GetActiveLevelCameraComponents(struct TransformComponent** out_transform, struct CameraComponent** out_camera) {
+static int GetActiveLevelCameraComponents(struct TransformComponent** out_transform, struct CameraComponent** out_camera,
+                                          struct HierarchyComponent** out_hierarchy) {
     if (!out_transform || !out_camera) return 0;
     *out_transform = NULL;
     *out_camera = NULL;
+    if (out_hierarchy) {
+        *out_hierarchy = NULL;
+    }
 
     if (!g_camera_system.level) return 0;
 
@@ -122,6 +126,11 @@ static int GetActiveLevelCameraComponents(struct TransformComponent** out_transf
 
     *out_transform = transform;
     *out_camera = camera;
+    if (out_hierarchy) {
+        *out_hierarchy = GetLEHierarchy(&g_camera_system.level->entity_table,
+                                        &g_camera_system.level->components,
+                                        g_camera_system.active_camera);
+    }
     return 1;
 }
 
@@ -167,6 +176,10 @@ void CameraSystemUpdate(struct GameManager* gm, float dt) {
     float fov;
     float near_plane;
     float far_plane;
+    float level_camera_position[3] = {0};
+    float level_camera_rotation[3] = {0};
+    mat4 level_camera_world_matrix;
+    int have_world_matrix_auto_view = 0;
     
     if (g_camera_system.use_editor_camera) {
         // Use editor camera
@@ -178,17 +191,27 @@ void CameraSystemUpdate(struct GameManager* gm, float dt) {
         // Use level camera (active camera entity)
         struct TransformComponent* transform = NULL;
         struct CameraComponent* camera = NULL;
-        if (GetActiveLevelCameraComponents(&transform, &camera) && transform && camera) {
-            position = transform->position;
+        struct HierarchyComponent* hier = NULL;
+        if (GetActiveLevelCameraComponents(&transform, &camera, &hier) && transform && camera) {
+            if (hier && !hier->dirty) {
+                memcpy(level_camera_position, hier->world_position, sizeof(level_camera_position));
+                memcpy(level_camera_rotation, hier->world_rotation, sizeof(level_camera_rotation));
+                memcpy(level_camera_world_matrix, hier->world_matrix, sizeof(mat4));
+                have_world_matrix_auto_view = 1;
+            } else {
+                memcpy(level_camera_position, transform->position, sizeof(level_camera_position));
+                memcpy(level_camera_rotation, transform->rotation, sizeof(level_camera_rotation));
+                have_world_matrix_auto_view = 0;
+            }
+
+            position = level_camera_position;
             fov = camera->fov;
             near_plane = camera->near_plane;
             far_plane = camera->far_plane;
 
-            // Use rotation from transform for level cameras
-            g_camera_system.yaw = transform->rotation[1];
-            g_camera_system.pitch = transform->rotation[0];
+            g_camera_system.yaw = level_camera_rotation[1];
+            g_camera_system.pitch = level_camera_rotation[0];
 
-            // Clamp pitch to prevent flipping / bad cross products
             if (g_camera_system.pitch > 1.5f) g_camera_system.pitch = 1.5f;
             if (g_camera_system.pitch < -1.5f) g_camera_system.pitch = -1.5f;
         } else {
@@ -206,21 +229,30 @@ void CameraSystemUpdate(struct GameManager* gm, float dt) {
         far_plane = g_camera_system.editor_camera.far_plane;
     }
     
-    // Calculate camera vectors
-    float front[3], right[3], up[3];
-    UpdateCameraVectorsFromAngles(g_camera_system.yaw, g_camera_system.pitch, front, right, up);
-    
-    // Calculate target point
-    float target[3];
-    target[0] = position[0] + front[0];
-    target[1] = position[1] + front[1];
-    target[2] = position[2] + front[2];
-    
-    // Update view matrix
-    vec3 eye = {position[0], position[1], position[2]};
-    vec3 center = {target[0], target[1], target[2]};
-    vec3 up_vec = {up[0], up[1], up[2]};
-    Mat4LookAt(eye, center, up_vec, g_camera_system.view_matrix);
+    int view_matrix_ready = 0;
+    if (!g_camera_system.use_editor_camera && g_camera_system.level && have_world_matrix_auto_view) {
+        if (Mat4Inverse(level_camera_world_matrix, g_camera_system.view_matrix)) {
+            view_matrix_ready = 1;
+        }
+    }
+
+    if (!view_matrix_ready) {
+        // Calculate camera vectors
+        float front[3], right[3], up[3];
+        UpdateCameraVectorsFromAngles(g_camera_system.yaw, g_camera_system.pitch, front, right, up);
+        
+        // Calculate target point
+        float target[3];
+        target[0] = position[0] + front[0];
+        target[1] = position[1] + front[1];
+        target[2] = position[2] + front[2];
+        
+        // Update view matrix
+        vec3 eye = {position[0], position[1], position[2]};
+        vec3 center = {target[0], target[1], target[2]};
+        vec3 up_vec = {up[0], up[1], up[2]};
+        Mat4LookAt(eye, center, up_vec, g_camera_system.view_matrix);
+    }
     
     // Store projection parameters for later use
     (void)fov;
@@ -321,7 +353,7 @@ void RotateEditorCamera(float yaw_offset, float pitch_offset) {
 void MoveLevelCamera(int forward, int backward, int left, int right, int up, int down, float dt) {
     struct TransformComponent* transform = NULL;
     struct CameraComponent* camera = NULL;
-    if (!GetActiveLevelCameraComponents(&transform, &camera)) return;
+    if (!GetActiveLevelCameraComponents(&transform, &camera, NULL)) return;
     if (!transform || !camera) return;
     if (camera->mode != CameraMode_Free) return;
 
@@ -368,7 +400,7 @@ void MoveLevelCamera(int forward, int backward, int left, int right, int up, int
 void RotateLevelCamera(float yaw_offset, float pitch_offset) {
     struct TransformComponent* transform = NULL;
     struct CameraComponent* camera = NULL;
-    if (!GetActiveLevelCameraComponents(&transform, &camera)) return;
+    if (!GetActiveLevelCameraComponents(&transform, &camera, NULL)) return;
     if (!transform || !camera) return;
     if (camera->mode != CameraMode_Free) return;
 
@@ -407,7 +439,7 @@ void GetCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
 
         struct TransformComponent* transform = NULL;
         struct CameraComponent* camera = NULL;
-        if (GetActiveLevelCameraComponents(&transform, &camera) && camera) {
+        if (GetActiveLevelCameraComponents(&transform, &camera, NULL) && camera) {
             fov = camera->fov;
             near_plane = camera->near_plane;
             far_plane = camera->far_plane;
@@ -416,7 +448,7 @@ void GetCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
     
     float fov_rad = fov * 3.14159f / 180.0f;
     Mat4Perspective(fov_rad, aspect_ratio, near_plane, far_plane, out_matrix);
-}
+}    
 
 void GetCameraPosition(float* out_position) {
     if (!out_position) return;
@@ -428,10 +460,17 @@ void GetCameraPosition(float* out_position) {
     } else {
         struct TransformComponent* transform = NULL;
         struct CameraComponent* camera = NULL;
-        if (GetActiveLevelCameraComponents(&transform, &camera) && transform) {
-            out_position[0] = transform->position[0];
-            out_position[1] = transform->position[1];
-            out_position[2] = transform->position[2];
+        struct HierarchyComponent* hier = NULL;
+        float world_pos[3] = {0};
+        if (GetActiveLevelCameraComponents(&transform, &camera, &hier) && transform) {
+            if (hier && !hier->dirty) {
+                memcpy(world_pos, hier->world_position, sizeof(world_pos));
+            } else {
+                memcpy(world_pos, transform->position, sizeof(world_pos));
+            }
+            out_position[0] = world_pos[0];
+            out_position[1] = world_pos[1];
+            out_position[2] = world_pos[2];
         } else {
             out_position[0] = g_camera_system.editor_transform.position[0];
             out_position[1] = g_camera_system.editor_transform.position[1];
@@ -455,12 +494,23 @@ int GetLevelCameraViewMatrix(float* out_matrix) {
 
     struct TransformComponent* transform = NULL;
     struct CameraComponent* camera = NULL;
-    if (!GetActiveLevelCameraComponents(&transform, &camera)) return 0;
+    struct HierarchyComponent* hier = NULL;
+    if (!GetActiveLevelCameraComponents(&transform, &camera, &hier)) return 0;
     if (!transform || !camera) return 0;
 
-    // Calculate camera vectors from transform rotation
-    float yaw = transform->rotation[1];
-    float pitch = transform->rotation[0];
+    float camera_position[3];
+    float camera_rotation[3];
+
+    if (hier && !hier->dirty) {
+        memcpy(camera_position, hier->world_position, sizeof(camera_position));
+        memcpy(camera_rotation, hier->world_rotation, sizeof(camera_rotation));
+    } else {
+        memcpy(camera_position, transform->position, sizeof(camera_position));
+        memcpy(camera_rotation, transform->rotation, sizeof(camera_rotation));
+    }
+
+    float yaw = camera_rotation[1];
+    float pitch = camera_rotation[0];
     if (pitch > 1.5f) pitch = 1.5f;
     if (pitch < -1.5f) pitch = -1.5f;
 
@@ -478,11 +528,11 @@ int GetLevelCameraViewMatrix(float* out_matrix) {
 
     // Calculate target point
     float target[3];
-    target[0] = transform->position[0] + front[0];
-    target[1] = transform->position[1] + front[1];
-    target[2] = transform->position[2] + front[2];
+    target[0] = camera_position[0] + front[0];
+    target[1] = camera_position[1] + front[1];
+    target[2] = camera_position[2] + front[2];
 
-    vec3 eye = {transform->position[0], transform->position[1], transform->position[2]};
+    vec3 eye = {camera_position[0], camera_position[1], camera_position[2]};
     vec3 center = {target[0], target[1], target[2]};
     vec3 up_vec = {up[0], up[1], up[2]};
     Mat4LookAt(eye, center, up_vec, out_matrix);
@@ -496,7 +546,7 @@ int GetLevelCameraProjectionMatrix(float aspect_ratio, float* out_matrix) {
 
     struct TransformComponent* transform = NULL;
     struct CameraComponent* camera = NULL;
-    if (!GetActiveLevelCameraComponents(&transform, &camera)) return 0;
+    if (!GetActiveLevelCameraComponents(&transform, &camera, NULL)) return 0;
     if (!camera) return 0;
 
     float fov_rad = camera->fov * 3.14159f / 180.0f;

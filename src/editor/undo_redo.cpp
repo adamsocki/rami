@@ -408,17 +408,18 @@ int Undo(void) {
                 struct LEEntityHandle child_handle = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
                                                                            action->entity_ids[0]);
                 if (IsValidLEHandle(&g_undo_redo.level->entity_table, child_handle)) {
-                    if (action->before.reparent_data.old_parent_id >= 0) {
-                        // Restore old parent
-                        struct LEEntityHandle old_parent = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
-                                                                                 action->before.reparent_data.old_parent_id);
-                        if (IsValidLEHandle(&g_undo_redo.level->entity_table, old_parent)) {
-                            SetEntityParentDirect(&g_undo_redo.level->entity_table, child_handle, old_parent);
+                        if (action->before.reparent_data.old_parent_id >= 0) {
+                            // Restore old parent
+                            struct LEEntityHandle old_parent = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
+                                                                                     action->before.reparent_data.old_parent_id);
+                            if (IsValidLEHandle(&g_undo_redo.level->entity_table, old_parent)) {
+                                SetEntityParentDirect(&g_undo_redo.level->entity_table, child_handle, old_parent);
+                                EnsureHierarchyComponentsForHandleChain(g_undo_redo.level, child_handle);
+                            }
+                        } else {
+                            // Clear parent (make root level)
+                            ClearEntityParent(g_undo_redo.level, child_handle);
                         }
-                    } else {
-                        // Clear parent (make root level)
-                        ClearEntityParent(g_undo_redo.level, child_handle);
-                    }
 
                     // Restore old local transform
                     struct TransformComponent* transform = GetLETransform(&g_undo_redo.level->entity_table,
@@ -427,7 +428,7 @@ int Undo(void) {
                         memcpy(transform->position, &action->before.reparent_data.old_local_transform[0], sizeof(float) * 3);
                         memcpy(transform->rotation, &action->before.reparent_data.old_local_transform[3], sizeof(float) * 3);
                         memcpy(transform->scale, &action->before.reparent_data.old_local_transform[6], sizeof(float) * 3);
-                        PropagateTransformDirty(&g_undo_redo.level->entity_table, child_handle);
+                        PropagateTransformDirty(g_undo_redo.level, child_handle);
                     }
                 }
             }
@@ -523,14 +524,15 @@ int Redo(void) {
                 struct LEEntityHandle child_handle = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
                                                                            action->entity_ids[0]);
                 if (IsValidLEHandle(&g_undo_redo.level->entity_table, child_handle)) {
-                    if (action->after.reparent_data.new_parent_id >= 0) {
-                        // Set new parent
-                        struct LEEntityHandle new_parent = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
-                                                                                 action->after.reparent_data.new_parent_id);
-                        if (IsValidLEHandle(&g_undo_redo.level->entity_table, new_parent)) {
-                            SetEntityParentDirect(&g_undo_redo.level->entity_table, child_handle, new_parent);
-                        }
-                    } else {
+                        if (action->after.reparent_data.new_parent_id >= 0) {
+                            // Set new parent
+                            struct LEEntityHandle new_parent = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
+                                                                                     action->after.reparent_data.new_parent_id);
+                            if (IsValidLEHandle(&g_undo_redo.level->entity_table, new_parent)) {
+                                SetEntityParentDirect(&g_undo_redo.level->entity_table, child_handle, new_parent);
+                                EnsureHierarchyComponentsForHandleChain(g_undo_redo.level, child_handle);
+                            }
+                        } else {
                         // Clear parent (make root level)
                         ClearEntityParent(g_undo_redo.level, child_handle);
                     }
@@ -542,7 +544,7 @@ int Redo(void) {
                         memcpy(transform->position, &action->after.reparent_data.new_local_transform[0], sizeof(float) * 3);
                         memcpy(transform->rotation, &action->after.reparent_data.new_local_transform[3], sizeof(float) * 3);
                         memcpy(transform->scale, &action->after.reparent_data.new_local_transform[6], sizeof(float) * 3);
-                        PropagateTransformDirty(&g_undo_redo.level->entity_table, child_handle);
+                        PropagateTransformDirty(g_undo_redo.level, child_handle);
                     }
                 }
             }

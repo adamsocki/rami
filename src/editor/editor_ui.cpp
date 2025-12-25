@@ -97,6 +97,18 @@ static void ApplyWorldRotationDelta(struct TransformComponent* transform, const 
     ExtractEulerZYX(result, transform->rotation);
 }
 
+static void MarkEditorTransformDirty(struct LEEntityHandle handle) {
+    if (!g_editor_state.level || handle.index < 0 || handle.generation == 0) return;
+
+    EnsureHierarchyComponentsAllocated(g_editor_state.level, handle);
+    struct HierarchyComponent* hier = GetLEHierarchy(&g_editor_state.level->entity_table,
+                                                    &g_editor_state.level->components, handle);
+    if (hier) {
+        hier->dirty = 1;
+    }
+    PropagateTransformDirty(g_editor_state.level, handle);
+}
+
 static int StringEndsWith(const char* text, const char* suffix) {
     size_t text_len = 0;
     size_t suffix_len = 0;
@@ -655,7 +667,7 @@ void RenderEditorMenuBar(void) {
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit Editor", "Tab")) {
-                SetEditorActive(NULL, 0);
+                SetEditorActive(NULL, NULL, 0);
             }
             ImGui::EndMenu();
         }
@@ -1208,7 +1220,10 @@ void RenderPropertyPanel(void) {
 
                 changed |= ImGui::DragFloat3("World Scale", transform->scale, 0.1f, 0.01f, 100.0f);
                 
-                if (changed) MarkLevelDirty();
+                if (changed) {
+                    MarkEditorTransformDirty(g_editor_state.selected);
+                    MarkLevelDirty();
+                }
             }
         }
         

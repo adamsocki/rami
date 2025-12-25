@@ -1,0 +1,1 @@
+Implement entity hierarchy system with parent-child relationships and transform inheritance

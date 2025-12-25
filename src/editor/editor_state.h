@@ -107,9 +107,12 @@ extern int g_reload_requested;
 void InitEditorState(void);
 void CleanupEditorState(void);
 
+// Forward declaration
+struct InputManager;
+
 // Mode control
-void EditorToggleMode(struct GameManager* gm);
-void SetEditorActive(struct GameManager* gm, int active);
+void EditorToggleMode(struct GameManager* gm, struct InputManager* input);
+void SetEditorActive(struct GameManager* gm, struct InputManager* input, int active);
 int IsEditorActive(void);
 
 // Level management

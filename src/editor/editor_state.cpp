@@ -2,6 +2,7 @@
 #include "undo_redo.h"
 #include "script_watcher.h"
 #include "../core/entity_hierarchy.h"
+#include "../input/input_manager.h"
 #include "../log.h"
 #include "../systems/camera_system.h"
 #include "../systems/script_system.h"
@@ -107,23 +108,38 @@ void CleanupEditorState(void) {
     LOG_SYSTEM("Editor state cleaned up\n");
 }
 
-void EditorToggleMode(struct GameManager* gm) {
-    SetEditorActive(gm, !g_editor_state.active);
+void EditorToggleMode(struct GameManager* gm, struct InputManager* input) {
+    SetEditorActive(gm, input, !g_editor_state.active);
 }
 
-void SetEditorActive(struct GameManager* gm, int active) {
+void SetEditorActive(struct GameManager* gm, struct InputManager* input, int active) {
     int was_active = g_editor_state.active;
     g_editor_state.active = active;
-    
+
     if (gm) {
         SetEditorMode(gm, active);
         SetGamePaused(gm, active);  // Pause game in editor mode
     }
-    
+
+    // Switch input contexts based on mode
+    if (input) {
+        if (active) {
+            // Enable editor contexts
+            InputManager_EnableContext(input, "Editor");
+            InputManager_EnableContext(input, "Camera");
+            InputManager_DisableContext(input, "Play");
+        } else {
+            // Enable play contexts
+            InputManager_DisableContext(input, "Editor");
+            InputManager_DisableContext(input, "Camera");
+            InputManager_EnableContext(input, "Play");
+        }
+    }
+
     // Switch to editor camera when entering editor mode
     if (active) {
         UseEditorCamera(1);
-        
+
         // Cleanup scripts when exiting play mode
         if (!was_active && g_script_system.scripts_initialized) {
             CleanupAllScripts(g_script_system.level);
@@ -137,7 +153,7 @@ void SetEditorActive(struct GameManager* gm, int active) {
         // (scripts will be initialized on first update)
         g_script_system.scripts_initialized = 0;
     }
-    
+
     LOG_SYSTEM("Editor mode: %s\n", active ? "ACTIVE" : "INACTIVE");
 }
 
@@ -553,24 +569,26 @@ void EditorRemoveComponent(struct LEEntityHandle handle, enum ComponentType type
 void EditorMoveSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
     if (g_editor_state.multi_select_count == 0) return;
-    
+
     // Begin undo recording
     BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
-    
+
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
+        struct LEEntityHandle handle = g_editor_state.multi_selection[i];
+
         struct TransformComponent* transform = GetLETransform(
             &g_editor_state.level->entity_table,
             &g_editor_state.level->components,
-            g_editor_state.multi_selection[i]
+            handle
         );
-        
+
         if (transform) {
             float new_pos[3] = {
                 transform->position[0] + dx,
                 transform->position[1] + dy,
                 transform->position[2] + dz
             };
-            
+
             // Apply grid snapping if enabled
             if (g_editor_state.snap_to_grid) {
                 float grid = g_editor_state.grid_size;
@@ -578,13 +596,27 @@ void EditorMoveSelected(float dx, float dy, float dz) {
                 new_pos[1] = roundf(new_pos[1] / grid) * grid;
                 new_pos[2] = roundf(new_pos[2] / grid) * grid;
             }
-            
+
             transform->position[0] = new_pos[0];
             transform->position[1] = new_pos[1];
             transform->position[2] = new_pos[2];
+
+            // Ensure hierarchy components are allocated for this entity and all descendants
+            EnsureHierarchyComponentsAllocated(g_editor_state.level, handle);
+
+            // Mark hierarchy as dirty and propagate to children
+            struct HierarchyComponent* hier = GetLEHierarchy(&g_editor_state.level->entity_table,
+                                                            &g_editor_state.level->components, handle);
+            if (hier) {
+                hier->dirty = 1;
+            }
+            PropagateTransformDirty(g_editor_state.level, handle);
         }
     }
-    
+
+    // Update all dirty world transforms
+    UpdateAllDirtyTransforms(g_editor_state.level);
+
     EndUndoTransform();
     MarkLevelDirty();
 }
@@ -592,21 +624,22 @@ void EditorMoveSelected(float dx, float dy, float dz) {
 void EditorRotateSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
     if (g_editor_state.multi_select_count == 0) return;
-    
+
     BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
-    
+
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
+        struct LEEntityHandle handle = g_editor_state.multi_selection[i];
         struct TransformComponent* transform = GetLETransform(
             &g_editor_state.level->entity_table,
             &g_editor_state.level->components,
-            g_editor_state.multi_selection[i]
+            handle
         );
-        
+
         if (transform) {
             transform->rotation[0] += dx;
             transform->rotation[1] += dy;
             transform->rotation[2] += dz;
-            
+
             // Apply rotation snapping if enabled
             if (g_editor_state.snap_to_grid) {
                 float snap_rad = g_editor_state.rotation_snap * 3.14159f / 180.0f;
@@ -614,9 +647,23 @@ void EditorRotateSelected(float dx, float dy, float dz) {
                 transform->rotation[1] = roundf(transform->rotation[1] / snap_rad) * snap_rad;
                 transform->rotation[2] = roundf(transform->rotation[2] / snap_rad) * snap_rad;
             }
+
+            // Ensure hierarchy components are allocated for this entity and all descendants
+            EnsureHierarchyComponentsAllocated(g_editor_state.level, handle);
+
+            // Mark hierarchy as dirty and propagate to children
+            struct HierarchyComponent* hier = GetLEHierarchy(&g_editor_state.level->entity_table,
+                                                            &g_editor_state.level->components, handle);
+            if (hier) {
+                hier->dirty = 1;
+            }
+            PropagateTransformDirty(g_editor_state.level, handle);
         }
     }
-    
+
+    // Update all dirty world transforms
+    UpdateAllDirtyTransforms(g_editor_state.level);
+
     EndUndoTransform();
     MarkLevelDirty();
 }
@@ -624,28 +671,43 @@ void EditorRotateSelected(float dx, float dy, float dz) {
 void EditorScaleSelected(float dx, float dy, float dz) {
     if (!g_editor_state.level) return;
     if (g_editor_state.multi_select_count == 0) return;
-    
+
     BeginUndoTransform(g_editor_state.multi_selection, g_editor_state.multi_select_count);
-    
+
     for (int i = 0; i < g_editor_state.multi_select_count; i++) {
+        struct LEEntityHandle handle = g_editor_state.multi_selection[i];
         struct TransformComponent* transform = GetLETransform(
             &g_editor_state.level->entity_table,
             &g_editor_state.level->components,
-            g_editor_state.multi_selection[i]
+            handle
         );
-        
+
         if (transform) {
             transform->scale[0] += dx;
             transform->scale[1] += dy;
             transform->scale[2] += dz;
-            
+
             // Clamp to positive values
             if (transform->scale[0] < 0.01f) transform->scale[0] = 0.01f;
             if (transform->scale[1] < 0.01f) transform->scale[1] = 0.01f;
             if (transform->scale[2] < 0.01f) transform->scale[2] = 0.01f;
+
+            // Ensure hierarchy components are allocated for this entity and all descendants
+            EnsureHierarchyComponentsAllocated(g_editor_state.level, handle);
+
+            // Mark hierarchy as dirty and propagate to children
+            struct HierarchyComponent* hier = GetLEHierarchy(&g_editor_state.level->entity_table,
+                                                            &g_editor_state.level->components, handle);
+            if (hier) {
+                hier->dirty = 1;
+            }
+            PropagateTransformDirty(g_editor_state.level, handle);
         }
     }
-    
+
+    // Update all dirty world transforms
+    UpdateAllDirtyTransforms(g_editor_state.level);
+
     EndUndoTransform();
     MarkLevelDirty();
 }

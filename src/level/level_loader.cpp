@@ -525,6 +525,7 @@ int LoadLevel(struct LevelData* level, const char* path) {
         if (IsValidLEHandle(&level->entity_table, child_handle) &&
             IsValidLEHandle(&level->entity_table, parent_handle)) {
             SetEntityParentDirect(&level->entity_table, child_handle, parent_handle);
+            EnsureHierarchyComponentsForHandleChain(level, child_handle);
         } else {
             LOG_ERROR("Failed to resolve parent reference: %s -> %s\n",
                       ref->child_name, ref->parent_name);

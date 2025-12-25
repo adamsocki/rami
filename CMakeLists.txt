@@ -33,6 +33,7 @@ set(CORE_SOURCES
     src/core/entity_hierarchy.cpp
     src/core/event.cpp
     src/core/model_cache.cpp
+    src/input/input_manager.cpp
 )
 
 # System sources
@@ -235,17 +236,23 @@ elseif(WIN32)
     target_link_libraries(rami_game PRIVATE rami_engine glfw)
 endif()
 
-# Debug flags
+# Debug flags - apply to all targets
 if(DEBUG_TEST)
     target_compile_definitions(rami PRIVATE DEBUG_TEST)
+    target_compile_definitions(rami_engine PRIVATE DEBUG_TEST)
+    target_compile_definitions(rami_game PRIVATE DEBUG_TEST)
 endif()
 
 if(DEBUG_INPUT)
     target_compile_definitions(rami PRIVATE DEBUG_INPUT)
+    target_compile_definitions(rami_engine PRIVATE DEBUG_INPUT)
+    target_compile_definitions(rami_game PRIVATE DEBUG_INPUT)
 endif()
 
 if(DEBUG_SYSTEM)
     target_compile_definitions(rami PRIVATE DEBUG_SYSTEM)
+    target_compile_definitions(rami_engine PRIVATE DEBUG_SYSTEM)
+    target_compile_definitions(rami_game PRIVATE DEBUG_SYSTEM)
 endif()
 
 # Compiler warnings

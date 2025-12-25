@@ -22,6 +22,7 @@
 #include "../editor/entity_picker.h"
 #include "../platform/file_dialog.h"
 #include "../vulkan.h"
+#include "../input/input_manager.h"
 #include "../../external/imgui/imgui.h"
 #include <GLFW/glfw3.h>
 #include <math.h>
@@ -33,10 +34,7 @@ struct LevelEditorCartridgeState {
     struct GameManager gameManager;
     struct LevelData levelData;
     struct ProjectData projectData;
-    int lastTabState;
-    double lastMouseX;
-    double lastMouseY;
-    int mouseCaptured;
+    struct InputManager inputManager;
     char lastEnvPath[256];
     int lastEnvEnabled;
 };
@@ -76,7 +74,6 @@ static struct LevelEditorCartridgeState* CreateLevelEditorState(void) {
     }
 
     memset(state, 0, sizeof(struct LevelEditorCartridgeState));
-    state->lastTabState = GLFW_RELEASE;
     state->lastEnvEnabled = -1;
     return state;
 }
@@ -109,6 +106,80 @@ static void UpdateEnvironmentFromBackground(struct LevelEditorCartridgeState* st
     state->lastEnvEnabled = enabled;
     strncpy(state->lastEnvPath, bg->skybox_path, sizeof(state->lastEnvPath) - 1);
     state->lastEnvPath[sizeof(state->lastEnvPath) - 1] = '\0';
+}
+
+static void SetupInputBindings(struct InputManager* input) {
+    // Create contexts with priorities
+    struct InputContext* global_ctx = InputManager_CreateContext(input, "Global", 0);
+    struct InputContext* editor_ctx = InputManager_CreateContext(input, "Editor", 10);
+    struct InputContext* camera_ctx = InputManager_CreateContext(input, "Camera", 20);
+    struct InputContext* play_ctx = InputManager_CreateContext(input, "Play", 30);
+
+    // Global context (active in all modes)
+    InputContext_BindButton(global_ctx, "ToggleEditor", GLFW_KEY_TAB, INPUT_MOD_NONE);
+
+    // Editor context (active in editor mode)
+    // Save - Ctrl+S (Windows/Linux) and Cmd+S (macOS)
+    InputContext_BindButton(editor_ctx, "Save", GLFW_KEY_S, INPUT_MOD_CTRL);
+    InputContext_BindButtonSecondary(editor_ctx, "Save", GLFW_KEY_S, INPUT_MOD_SUPER);
+
+    // Save As - Ctrl+Shift+S and Cmd+Shift+S
+    InputContext_BindButton(editor_ctx, "SaveAs", GLFW_KEY_S, INPUT_MOD_CTRL | INPUT_MOD_SHIFT);
+    InputContext_BindButtonSecondary(editor_ctx, "SaveAs", GLFW_KEY_S, INPUT_MOD_SUPER | INPUT_MOD_SHIFT);
+
+    // Open - Ctrl+O and Cmd+O
+    InputContext_BindButton(editor_ctx, "Open", GLFW_KEY_O, INPUT_MOD_CTRL);
+    InputContext_BindButtonSecondary(editor_ctx, "Open", GLFW_KEY_O, INPUT_MOD_SUPER);
+
+    // Undo - Ctrl+Z and Cmd+Z
+    InputContext_BindButton(editor_ctx, "Undo", GLFW_KEY_Z, INPUT_MOD_CTRL);
+    InputContext_BindButtonSecondary(editor_ctx, "Undo", GLFW_KEY_Z, INPUT_MOD_SUPER);
+
+    // Redo - Ctrl+Y and Cmd+Y
+    InputContext_BindButton(editor_ctx, "Redo", GLFW_KEY_Y, INPUT_MOD_CTRL);
+    InputContext_BindButtonSecondary(editor_ctx, "Redo", GLFW_KEY_Y, INPUT_MOD_SUPER);
+
+    // Delete - Delete or Backspace
+    InputContext_BindButton(editor_ctx, "Delete", GLFW_KEY_DELETE, INPUT_MOD_NONE);
+    InputContext_BindButtonSecondary(editor_ctx, "Delete", GLFW_KEY_BACKSPACE, INPUT_MOD_NONE);
+
+    // Duplicate - Ctrl+D and Cmd+D
+    InputContext_BindButton(editor_ctx, "Duplicate", GLFW_KEY_D, INPUT_MOD_CTRL);
+    InputContext_BindButtonSecondary(editor_ctx, "Duplicate", GLFW_KEY_D, INPUT_MOD_SUPER);
+    InputContext_BindButton(editor_ctx, "Tool1", GLFW_KEY_1, INPUT_MOD_NONE);
+    InputContext_BindButton(editor_ctx, "Tool2", GLFW_KEY_2, INPUT_MOD_NONE);
+    InputContext_BindButton(editor_ctx, "Tool3", GLFW_KEY_3, INPUT_MOD_NONE);
+    InputContext_BindButton(editor_ctx, "Tool4", GLFW_KEY_4, INPUT_MOD_NONE);
+    InputContext_BindButton(editor_ctx, "ToggleDebug", GLFW_KEY_F3, INPUT_MOD_NONE);
+    InputContext_BindButton(editor_ctx, "ToggleCamera", GLFW_KEY_F1, INPUT_MOD_NONE);
+
+    // Camera context (active in editor mode)
+    InputContext_BindState(camera_ctx, "MoveForward", GLFW_KEY_W, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "MoveBackward", GLFW_KEY_S, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "MoveLeft", GLFW_KEY_A, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "MoveRight", GLFW_KEY_D, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "MoveUp", GLFW_KEY_Q, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "MoveDown", GLFW_KEY_E, INPUT_MOD_NONE);
+    InputContext_BindState(camera_ctx, "FastMove", GLFW_KEY_LEFT_SHIFT, INPUT_MOD_NONE);
+    InputContext_BindMouseDelta(camera_ctx, "LookX", "LookY");
+
+    // Play context (active in play mode) - same bindings as camera
+    InputContext_BindState(play_ctx, "MoveForward", GLFW_KEY_W, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "MoveBackward", GLFW_KEY_S, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "MoveLeft", GLFW_KEY_A, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "MoveRight", GLFW_KEY_D, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "MoveUp", GLFW_KEY_Q, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "MoveDown", GLFW_KEY_E, INPUT_MOD_NONE);
+    InputContext_BindState(play_ctx, "FastMove", GLFW_KEY_LEFT_SHIFT, INPUT_MOD_NONE);
+    InputContext_BindMouseDelta(play_ctx, "LookX", "LookY");
+
+    // Start with editor mode contexts active
+    InputManager_EnableContext(input, "Global");
+    InputManager_EnableContext(input, "Editor");
+    InputManager_EnableContext(input, "Camera");
+    InputManager_DisableContext(input, "Play");
+
+    LOG_SYSTEM("Input bindings configured");
 }
 
 void LevelEditorCartridgeInit(void) {
@@ -156,7 +227,11 @@ void LevelEditorCartridgeInit(void) {
     
     // Initialize all systems
     InitAllSystems(&state->gameManager);
-    
+
+    // Initialize input manager
+    InputManager_Init(&state->inputManager, rami->window);
+    SetupInputBindings(&state->inputManager);
+
     // Initialize level data
     InitLevelData(&state->levelData);
 
@@ -206,7 +281,7 @@ void LevelEditorCartridgeInit(void) {
     g_world_graph.current_level = &state->levelData;
     
     // Start in editor mode
-    SetEditorActive(&state->gameManager, 1);
+    SetEditorActive(&state->gameManager, &state->inputManager, 1);
     
     // Create a default camera entity
     struct LEEntityHandle camera_handle = CreateCameraEntity(&state->levelData, "MainCamera", 
@@ -295,72 +370,58 @@ void LevelEditorCartridgeRender(void) {
 void LevelEditorCartridgeInput(void) {
     struct LevelEditorCartridgeState* state = GetLevelEditorState();
     if (!state || !state->initialized || !rami) return;
-    
+
+    // Update input manager
+    InputManager_Update(&state->inputManager);
+
     // Toggle editor mode with Tab
-    int tab_state = glfwGetKey(rami->window, GLFW_KEY_TAB);
-    if (tab_state == GLFW_PRESS && state->lastTabState == GLFW_RELEASE) {
-        EditorToggleMode(&state->gameManager);
+    if (InputManager_GetActionPressed(&state->inputManager, "ToggleEditor")) {
+        EditorToggleMode(&state->gameManager, &state->inputManager);
     }
-    state->lastTabState = tab_state;
     
     // Editor-specific input
     if (IsEditorActive()) {
         // Tool shortcuts
-        if (glfwGetKey(rami->window, GLFW_KEY_1) == GLFW_PRESS) {
+        if (InputManager_GetActionPressed(&state->inputManager, "Tool1")) {
             SetEditorTool(Tool_Select);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_2) == GLFW_PRESS) {
+        if (InputManager_GetActionPressed(&state->inputManager, "Tool2")) {
             SetEditorTool(Tool_Move);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_3) == GLFW_PRESS) {
+        if (InputManager_GetActionPressed(&state->inputManager, "Tool3")) {
             SetEditorTool(Tool_Rotate);
         }
-        if (glfwGetKey(rami->window, GLFW_KEY_4) == GLFW_PRESS) {
+        if (InputManager_GetActionPressed(&state->inputManager, "Tool4")) {
             SetEditorTool(Tool_Scale);
         }
-        
+
         // Delete selected
-        if (glfwGetKey(rami->window, GLFW_KEY_DELETE) == GLFW_PRESS ||
-            glfwGetKey(rami->window, GLFW_KEY_BACKSPACE) == GLFW_PRESS) {
+        if (InputManager_GetActionPressed(&state->inputManager, "Delete")) {
             EditorDeleteSelected();
         }
-        
-        // Duplicate (Ctrl+D)
-        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
-            glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS) {
-            EditorDuplicateSelected();
-        }
-        
-        // Save (Ctrl+S) and Save As (Ctrl+Shift+S)
-        static int last_s_state = GLFW_RELEASE;
-        int s_state = glfwGetKey(rami->window, GLFW_KEY_S);
-        int shift_pressed = glfwGetKey(rami->window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                           glfwGetKey(rami->window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
-        int ctrl_pressed = glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
-                          glfwGetKey(rami->window, GLFW_KEY_LEFT_SUPER) == GLFW_PRESS ||
-                          glfwGetKey(rami->window, GLFW_KEY_RIGHT_SUPER) == GLFW_PRESS;
 
-        if (ctrl_pressed && s_state == GLFW_PRESS && last_s_state == GLFW_RELEASE) {
-            if (shift_pressed) {
-                // Ctrl+Shift+S - Save As
-                char path[256];
-                const char* default_name = g_editor_state.level ? g_editor_state.level->name : "untitled";
-                char default_file[256];
-                snprintf(default_file, sizeof(default_file), "%s.json", default_name);
-                if (ShowSaveFileDialog(path, sizeof(path), default_file, "Level Files")) {
-                    EditorSaveLevelAs(path);
-                }
-            } else {
-                // Ctrl+S - Save
-                EditorSaveLevel();
+        // Global shortcuts - use InputManager_GetGlobalShortcutPressed which works
+        // even when ImGui text fields have focus (uses ImGui::IsKeyChordPressed)
+
+        // Save As (Ctrl+Shift+S) - check first for more specific binding
+        if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "SaveAs")) {
+            LOG_INPUT("SaveAs action triggered");
+            char path[256];
+            const char* default_name = g_editor_state.level ? g_editor_state.level->name : "untitled";
+            char default_file[256];
+            snprintf(default_file, sizeof(default_file), "%s.json", default_name);
+            if (ShowSaveFileDialog(path, sizeof(path), default_file, "Level Files")) {
+                EditorSaveLevelAs(path);
             }
         }
-        last_s_state = s_state;
+        // Save (Ctrl+S / Cmd+S)
+        else if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "Save")) {
+            LOG_INPUT("Save action triggered");
+            EditorSaveLevel();
+        }
 
-        // Open Level (Ctrl+O)
-        static int last_o_state = GLFW_RELEASE;
-        int o_state = glfwGetKey(rami->window, GLFW_KEY_O);
-        if (ctrl_pressed && o_state == GLFW_PRESS && last_o_state == GLFW_RELEASE) {
+        // Open Level (Ctrl+O / Cmd+O)
+        if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "Open")) {
             if (!g_editor_state.unsaved_changes ||
                 ShowConfirmDialog("Unsaved Changes", "You have unsaved changes. Discard them?")) {
                 char path[256];
@@ -370,73 +431,49 @@ void LevelEditorCartridgeInput(void) {
                 }
             }
         }
-        last_o_state = o_state;
 
-        // Undo (Ctrl+Z)
-        static int last_z_state = GLFW_RELEASE;
-        int z_state = glfwGetKey(rami->window, GLFW_KEY_Z);
-        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
-            z_state == GLFW_PRESS && last_z_state == GLFW_RELEASE) {
+        // Undo (Ctrl+Z / Cmd+Z)
+        if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "Undo")) {
             Undo();
         }
-        last_z_state = z_state;
-        
-        // Redo (Ctrl+Y)
-        static int last_y_state = GLFW_RELEASE;
-        int y_state = glfwGetKey(rami->window, GLFW_KEY_Y);
-        if (glfwGetKey(rami->window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS &&
-            y_state == GLFW_PRESS && last_y_state == GLFW_RELEASE) {
+
+        // Redo (Ctrl+Y / Cmd+Y)
+        if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "Redo")) {
             Redo();
         }
-        last_y_state = y_state;
+
+        // Duplicate (Ctrl+D / Cmd+D)
+        if (InputManager_GetGlobalShortcutPressed(&state->inputManager, "Duplicate")) {
+            EditorDuplicateSelected();
+        }
 
         // Toggle Debug Panel (F3)
-        static int last_f3_state = GLFW_RELEASE;
-        int f3_state = glfwGetKey(rami->window, GLFW_KEY_F3);
-        if (f3_state == GLFW_PRESS && last_f3_state == GLFW_RELEASE) {
+        if (InputManager_GetActionPressed(&state->inputManager, "ToggleDebug")) {
             g_editor_state.show_debug_panel = !g_editor_state.show_debug_panel;
         }
-        last_f3_state = f3_state;
 
         // Toggle Editor/Level Camera (F1)
-        static int last_f1_state = GLFW_RELEASE;
-        int f1_state = glfwGetKey(rami->window, GLFW_KEY_F1);
-        if (f1_state == GLFW_PRESS && last_f1_state == GLFW_RELEASE) {
+        if (InputManager_GetActionPressed(&state->inputManager, "ToggleCamera")) {
             ToggleEditorCamera();
         }
-        last_f1_state = f1_state;
 
         // Right mouse button for camera rotation
         if (rami->mouseButtonRight) {
-            if (!state->mouseCaptured) {
-                state->mouseCaptured = 1;
-                state->lastMouseX = rami->mouseX;
-                state->lastMouseY = rami->mouseY;
-            } else {
-                double dx = rami->mouseX - state->lastMouseX;
-                double dy = state->lastMouseY - rami->mouseY;  // Inverted
-                state->lastMouseX = rami->mouseX;
-                state->lastMouseY = rami->mouseY;
-                
-                RotateEditorCamera((float)dx, (float)dy);
-            }
-        } else {
-            state->mouseCaptured = 0;
+            float look_x = InputManager_GetAxis(&state->inputManager, "LookX");
+            float look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
+            RotateEditorCamera(look_x, look_y);
         }
-        
-        // WASD camera movement (only when right mouse is held or no ImGui capture)
-        if (rami->mouseButtonRight || !ImGui::GetIO().WantCaptureKeyboard) {
-            int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
-            int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
-            int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
-            int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-            int up = glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
-            int down = glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
-            
-            // Only move camera if right mouse is held or tool is not Move
-            if (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move) {
-                MoveEditorCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
-            }
+
+        // WASD camera movement (only when right mouse is held or tool is not Move)
+        if (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move) {
+            int forward = InputManager_GetActionState(&state->inputManager, "MoveForward");
+            int backward = InputManager_GetActionState(&state->inputManager, "MoveBackward");
+            int left = InputManager_GetActionState(&state->inputManager, "MoveLeft");
+            int right = InputManager_GetActionState(&state->inputManager, "MoveRight");
+            int up = InputManager_GetActionState(&state->inputManager, "MoveUp");
+            int down = InputManager_GetActionState(&state->inputManager, "MoveDown");
+
+            MoveEditorCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
         }
         
         // Transform selected entities with arrow keys
@@ -470,24 +507,20 @@ void LevelEditorCartridgeInput(void) {
     } else {
         // Play mode input
         // WASD level camera movement in play mode
-        int forward = glfwGetKey(rami->window, GLFW_KEY_W) == GLFW_PRESS;
-        int backward = glfwGetKey(rami->window, GLFW_KEY_S) == GLFW_PRESS;
-        int left = glfwGetKey(rami->window, GLFW_KEY_A) == GLFW_PRESS;
-        int right = glfwGetKey(rami->window, GLFW_KEY_D) == GLFW_PRESS;
-        int up = glfwGetKey(rami->window, GLFW_KEY_Q) == GLFW_PRESS;
-        int down = glfwGetKey(rami->window, GLFW_KEY_E) == GLFW_PRESS;
+        int forward = InputManager_GetActionState(&state->inputManager, "MoveForward");
+        int backward = InputManager_GetActionState(&state->inputManager, "MoveBackward");
+        int left = InputManager_GetActionState(&state->inputManager, "MoveLeft");
+        int right = InputManager_GetActionState(&state->inputManager, "MoveRight");
+        int up = InputManager_GetActionState(&state->inputManager, "MoveUp");
+        int down = InputManager_GetActionState(&state->inputManager, "MoveDown");
 
         MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
-        
+
         // Mouse look in play mode
-        static double last_x = 0, last_y = 0;
-        double dx = rami->mouseX - last_x;
-        double dy = last_y - rami->mouseY;
-        last_x = rami->mouseX;
-        last_y = rami->mouseY;
-        
         if (rami->mouseButtonLeft || rami->mouseButtonRight) {
-            RotateLevelCamera((float)dx, (float)dy);
+            float look_x = InputManager_GetAxis(&state->inputManager, "LookX");
+            float look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
+            RotateLevelCamera(look_x, look_y);
         }
     }
 }
@@ -498,7 +531,8 @@ void LevelEditorCartridgeCleanup(void) {
     struct Cartridge* cartridge = GetCurrentCartridge(&rami->cartridgeManager);
     struct LevelEditorCartridgeState* state = GetLevelEditorState();
     if (!state) return;
-    
+
+    InputManager_Cleanup(&state->inputManager);
     ClearModelCache();
     ClearUndoRedo();
     ClearAssetBrowser();
