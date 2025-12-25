@@ -248,9 +248,45 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Versioned module data
 - Preset management
 
-## Phase 4: Testing & Refinement (Week 4)
+## Phase 4: Camera Preview System (Week 4)
 
-### 4.1 Unit Tests
+**Design Reference**: For detailed architecture and design specifications, see [`plans/camera_preview_system_design.md`](plans/camera_preview_system_design.md).
+
+### 4.1 Rendering Backend Extension
+**Files**: `src/vulkan.h`, `src/vulkan.cpp`
+**Tasks**:
+- Implement `RenderTarget` struct for offscreen rendering
+- Create `CreateRenderTarget` and `DestroyRenderTarget` functions
+- Refactor `DrawFrame` to support multiple render passes
+- Implement `RenderSceneToTarget` for camera-specific rendering
+
+### 4.2 Preview Manager System
+**Files**: `src/editor/camera_preview_manager.h`, `src/editor/camera_preview_manager.c`
+**Tasks**:
+- Define `PreviewContext` and `CameraPreviewManager` structs
+- Implement lifecycle management for preview windows
+- Create texture pooling system for render targets
+- Implement visibility culling and render throttling logic
+
+### 4.3 Preview Editor UI
+**Files**: `src/editor/camera_preview_ui.h`, `src/editor/camera_preview_ui.c`
+**Tasks**:
+- Implement `RenderCameraPreviewWindow` using ImGui
+- Add camera selection dropdown and settings controls
+- Implement smart overlays (Safe frames, FOV guides, Stats)
+- Handle viewport input for camera manipulation (Pan/Zoom)
+
+### 4.4 System Integration
+**Files**: `src/editor/editor_ui.cpp`, `src/editor/editor_state.h`
+**Tasks**:
+- Integrate preview windows into main editor dockspace
+- Implement bidirectional synchronization with property panel
+- Add frustum visualization to main 3D viewport
+- Implement session persistence for preview layouts
+
+## Phase 5: Testing & Refinement (Week 5)
+
+### 5.1 Unit Tests
 **Files**: `tests/camera/*.c`
 **Tasks**:
 - Test each module independently
@@ -266,7 +302,7 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Editor UI rendering
 - Serialization/deserialization
 
-### 4.2 Integration Tests
+### 5.2 Integration Tests
 **Tasks**:
 - Test camera rig entity creation and management
 - Test module interaction and pipeline execution
@@ -281,7 +317,7 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Module toggling during runtime
 - Performance under load
 
-### 4.3 User Testing
+### 5.3 User Testing
 **Tasks**:
 - Gather feedback on camera "feel" with different module combinations
 - Test editor UI usability for module configuration
@@ -296,9 +332,9 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Performance impact
 - Overall user experience
 
-## Phase 5: Optimization & Polish (Week 5)
+## Phase 6: Optimization & Polish (Week 6)
 
-### 5.1 Performance Optimization
+### 6.1 Performance Optimization
 **Tasks**:
 - Profile module update performance
 - Optimize hot paths in module processing
@@ -312,7 +348,7 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Editor UI rendering performance
 - Serialization performance
 
-### 5.2 Module Performance Profiling
+### 6.2 Module Performance Profiling
 **Files**: `src/camera/module_profiling.h`, `src/camera/module_profiling.c`
 **Tasks**:
 - Add performance profiling for each module
@@ -326,7 +362,7 @@ void RegisterCameraModule(struct CameraModuleInterface* interface) {
 - Optimization suggestions
 - Real-time performance overlay
 
-### 5.3 Documentation
+### 6.3 Documentation
 **Files**: `docs/camera_module_system.md`, `docs/module_api_reference.md`
 **Tasks**:
 - Document module system architecture
@@ -387,6 +423,11 @@ src/editor/camera_rig_editor.c
     ├── src/camera/modules/input_processing.h
     └── src/camera/modules/spring_damper.h
 
+src/editor/camera_preview_ui.c
+    ├── src/editor/camera_preview_manager.h
+    ├── src/systems/camera_system.h
+    └── src/vulkan.h
+
 src/cartridges/level_editor_cartridge.cpp
     ├── src/camera/camera_modules.h
     ├── src/camera/modules/input_processing.h
@@ -420,6 +461,15 @@ set(CAMERA_RIG_SOURCES
 
 add_library(camera_rig ${CAMERA_RIG_SOURCES})
 target_link_libraries(camera_rig PUBLIC core camera_modules editor_ui)
+
+# Camera preview system
+set(CAMERA_PREVIEW_SOURCES
+    src/editor/camera_preview_manager.c
+    src/editor/camera_preview_ui.c
+)
+
+add_library(camera_preview ${CAMERA_PREVIEW_SOURCES})
+target_link_libraries(camera_preview PUBLIC core camera_system vulkan editor_ui)
 ```
 
 ## Success Criteria
@@ -446,7 +496,8 @@ target_link_libraries(camera_rig PUBLIC core camera_modules editor_ui)
 - **Week 1**: Core infrastructure (CameraRigComponent, module registry)
 - **Week 2**: Module implementation (SmoothMovement, InputProcessing, SpringDamper, etc.)
 - **Week 3**: System integration (CameraSystem, editor UI, serialization)
-- **Week 4**: Testing & refinement (unit tests, integration tests, user testing)
-- **Week 5**: Optimization & polish (performance, documentation, final polish)
+- **Week 4**: Camera Preview System (Rendering backend, Preview Manager, UI)
+- **Week 5**: Testing & refinement (unit tests, integration tests, user testing)
+- **Week 6**: Optimization & polish (performance, documentation, final polish)
 
 This plan provides a clear roadmap for implementing a modular camera system with discrete, toggleable behavior modules attached to a dedicated Camera Rig entity, addressing the requirements for a flexible, extensible camera system.
