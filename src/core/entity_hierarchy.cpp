@@ -4,6 +4,11 @@
 #include <string.h>
 #include <math.h>
 
+// Forward declarations for transform helper functions
+static void BuildTransformMatrix(const float pos[3], const float rot[3], const float scale[3], float out_matrix[16]);
+static void MultiplyMatrix4x4(const float a[16], const float b[16], float out[16]);
+static void DecomposeTransformMatrix(const float matrix[16], float pos[3], float rot[3], float scale[3]);
+
 // ============================================================================
 // Parent-Child Relationship Management
 // ============================================================================
@@ -128,8 +133,62 @@ int SetEntityParent(struct LevelData* level, struct LEEntityHandle child_handle,
     EnsureHierarchyComponentsForHandleChain(level, child_handle);
 
     // Convert world transform back to local (preserve visual position)
-    // TODO: Implement proper world-to-local transform conversion
-    // For now, mark hierarchy dirty so it recalculates
+    struct HierarchyComponent* parent_hier = GetLEHierarchy(&level->entity_table, &level->components, parent_handle);
+    struct TransformComponent* parent_transform = GetLETransform(&level->entity_table, &level->components, parent_handle);
+
+    // Get/compute parent's world matrix
+    float parent_world_matrix[16];
+    if (parent_hier && !parent_hier->dirty) {
+        // Use cached world matrix
+        memcpy(parent_world_matrix, parent_hier->world_matrix, sizeof(float) * 16);
+    } else if (parent_hier && parent_hier->dirty) {
+        // Update parent first to get current world matrix
+        UpdateWorldTransform(level, parent_handle);
+        memcpy(parent_world_matrix, parent_hier->world_matrix, sizeof(float) * 16);
+    } else if (parent_transform) {
+        // Parent has no hierarchy component yet - build from local transform
+        BuildTransformMatrix(parent_transform->position, parent_transform->rotation,
+                            parent_transform->scale, parent_world_matrix);
+    } else {
+        // Parent has no transform - use identity (rare edge case)
+        float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        memcpy(parent_world_matrix, identity, sizeof(float) * 16);
+    }
+
+    // Invert parent's world matrix
+    float parent_inverse[16];
+    if (!Mat4Inverse(parent_world_matrix, parent_inverse)) {
+        // Singular matrix (e.g., parent has zero scale) - cannot convert properly
+        LOG_ERROR("SetEntityParent: Parent has singular world matrix, cannot preserve world transform\n");
+        // Fall back to marking dirty (visual will jump but won't crash)
+        child_hier = GetLEHierarchy(&level->entity_table, &level->components, child_handle);
+        if (child_hier) {
+            child_hier->dirty = 1;
+        }
+        PropagateTransformDirty(level, child_handle);
+        return 1;
+    }
+
+    // Build world matrix from saved world transform
+    float saved_world_matrix[16];
+    BuildTransformMatrix(saved_world_pos, saved_world_rot, saved_world_scale, saved_world_matrix);
+
+    // Compute new local matrix: local = parent_inverse * world
+    float new_local_matrix[16];
+    MultiplyMatrix4x4(parent_inverse, saved_world_matrix, new_local_matrix);
+
+    // Decompose to local transform components
+    float new_local_pos[3], new_local_rot[3], new_local_scale[3];
+    DecomposeTransformMatrix(new_local_matrix, new_local_pos, new_local_rot, new_local_scale);
+
+    // Update child's local transform to preserve world position
+    if (child_transform) {
+        memcpy(child_transform->position, new_local_pos, sizeof(float) * 3);
+        memcpy(child_transform->rotation, new_local_rot, sizeof(float) * 3);
+        memcpy(child_transform->scale, new_local_scale, sizeof(float) * 3);
+    }
+
+    // Mark hierarchy dirty (still needed for descendants and world matrix cache update)
     child_hier = GetLEHierarchy(&level->entity_table, &level->components, child_handle);
     if (child_hier) {
         child_hier->dirty = 1;

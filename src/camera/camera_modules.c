@@ -1,8 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "camera_modules.h"
+#include "module_profiling.h"
 #include "modules/collision_avoidance.h"
 #include "modules/constraints.h"
 #include "modules/input_processing.h"
@@ -106,6 +108,12 @@ void ExecuteModulePipeline(struct CameraRigComponent* rig, struct LevelData* lev
             rig->moduleData[i] = AllocateModuleData(interface);
         }
 
+        clock_t startTicks = clock();
         interface->Update(rig->moduleData[i], rig, level, dt);
+        clock_t endTicks = clock();
+        if (startTicks != (clock_t)-1 && endTicks != (clock_t)-1 && endTicks >= startTicks) {
+            float elapsedMs = ((float)(endTicks - startTicks) * 1000.0f) / (float)CLOCKS_PER_SEC;
+            RecordCameraModuleProfile((enum CameraModuleType)i, elapsedMs);
+        }
     }
 }

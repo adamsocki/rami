@@ -264,6 +264,7 @@ static void ConstraintsModuleUpdate(void* moduleData, struct CameraRigComponent*
     }
 
     if (module->useCollisionConstraints && level) {
+        if (level->components.collider_count <= 0) return;
         struct ConstraintsCollisionContext context;
         context.level = level;
         context.module = module;

@@ -4,6 +4,7 @@
 #include "../../external/imgui/imgui.h"
 
 #include "../camera/camera_modules.h"
+#include "../camera/module_profiling.h"
 #include "../level/level_data.h"
 #include "camera_rig_editor.h"
 
@@ -94,6 +95,29 @@ static int DrawModuleParameters(struct CameraModuleInterface* interface, void* m
     return changed;
 }
 
+static void DrawModuleProfilingStats(enum CameraModuleType type) {
+    const struct CameraModuleProfileStats* stats = GetCameraModuleProfileStats(type);
+    if (!stats || stats->samples == 0) {
+        ImGui::Text("Performance: waiting for samples");
+        return;
+    }
+
+    float budgetMs = GetCameraModuleProfileBudgetMs(type);
+    int overBudget = IsCameraModuleProfileOverBudget(type, stats);
+    if (overBudget) {
+        ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.3f, 1.0f),
+                           "Performance Warning: over %.2f ms budget", budgetMs);
+    }
+
+    ImGui::Text("Last: %.3f ms  Avg: %.3f ms  Max: %.3f ms",
+                stats->lastMs, stats->avgMs, stats->maxMs);
+
+    const char* suggestion = GetCameraModuleProfileSuggestion(type, stats);
+    if (suggestion && suggestion[0] != '\0') {
+        ImGui::TextWrapped("Tip: %s", suggestion);
+    }
+}
+
 int DrawCameraRigEditorUI(struct CameraRigComponent* rig) {
     if (!rig) return 0;
 
@@ -160,6 +184,8 @@ int DrawCameraRigEditorUI(struct CameraRigComponent* rig) {
         ImGui::PushID(i);
         if (ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) {
             changed |= DrawModuleParameters(interface, moduleData);
+            ImGui::Separator();
+            DrawModuleProfilingStats((enum CameraModuleType)i);
         }
         ImGui::PopID();
     }

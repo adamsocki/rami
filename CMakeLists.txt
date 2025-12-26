@@ -4,6 +4,29 @@ project(rami VERSION 1.0 LANGUAGES C CXX OBJCXX)
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_C_STANDARD 99)
 
+# Helper function to add compile definitions to all core targets
+# Use this for any feature flags that affect engine code (vulkan.cpp, etc.)
+# IMPORTANT: Can only be called AFTER rami, rami_engine, and rami_game targets are created!
+# Usage: rami_add_definition(DEFINITION_NAME) or rami_add_definition(DEFINITION_NAME=VALUE)
+function(rami_add_definition DEFINITION)
+    target_compile_definitions(rami PRIVATE ${DEFINITION})
+    target_compile_definitions(rami_engine PRIVATE ${DEFINITION})
+    target_compile_definitions(rami_game PRIVATE ${DEFINITION})
+endfunction()
+
+# Helper function to add include directories to all core targets
+function(rami_add_include_dir INCLUDE_DIR)
+    target_include_directories(rami PRIVATE ${INCLUDE_DIR})
+    target_include_directories(rami_engine PRIVATE ${INCLUDE_DIR})
+    target_include_directories(rami_game PRIVATE ${INCLUDE_DIR})
+endfunction()
+
+# Helper function to link libraries to rami and rami_engine (engine-level dependencies)
+function(rami_link_engine_library LIBRARY)
+    target_link_libraries(rami PRIVATE ${LIBRARY})
+    target_link_libraries(rami_engine PRIVATE ${LIBRARY})
+endfunction()
+
 # Debug options
 option(DEBUG_TEST "Enable test debug logging" OFF)
 option(DEBUG_INPUT "Enable input debug logging" OFF)
@@ -49,6 +72,7 @@ set(SYSTEM_SOURCES
 # Camera module sources
 set(CAMERA_MODULE_SOURCES
     src/camera/camera_modules.c
+    src/camera/module_profiling.c
     src/camera/module_serialization.cpp
     src/camera/modules/smooth_movement.cpp
     src/camera/modules/input_processing.cpp
@@ -201,15 +225,15 @@ if (EXISTS "${CMAKE_SOURCE_DIR}/external/ktx/CMakeLists.txt")
     set(KTX_FEATURE_TESTS OFF CACHE BOOL "Disable KTX tests" FORCE)
     set(KTX_FEATURE_TOOLS OFF CACHE BOOL "Disable KTX tools" FORCE)
     add_subdirectory(external/ktx)
-    target_include_directories(rami PRIVATE ${CMAKE_SOURCE_DIR}/external/ktx/include)
+    rami_add_include_dir(${CMAKE_SOURCE_DIR}/external/ktx/include)
     if (TARGET ktx)
-        target_link_libraries(rami PRIVATE ktx)
+        rami_link_engine_library(ktx)
     elseif (TARGET ktx_static)
-        target_link_libraries(rami PRIVATE ktx_static)
+        rami_link_engine_library(ktx_static)
     elseif (TARGET ktx_shared)
-        target_link_libraries(rami PRIVATE ktx_shared)
+        rami_link_engine_library(ktx_shared)
     endif()
-    target_compile_definitions(rami PRIVATE RAMI_HAS_KTX=1)
+    rami_add_definition(RAMI_HAS_KTX=1)
     set(KTX_FOUND TRUE)
 endif()
 
@@ -217,9 +241,9 @@ if (NOT KTX_FOUND)
     find_path(KTX_INCLUDE_DIR ktx.h)
     find_library(KTX_LIBRARY ktx)
     if (KTX_INCLUDE_DIR AND KTX_LIBRARY)
-        target_include_directories(rami PRIVATE ${KTX_INCLUDE_DIR})
-        target_link_libraries(rami PRIVATE ${KTX_LIBRARY})
-        target_compile_definitions(rami PRIVATE RAMI_HAS_KTX=1)
+        rami_add_include_dir(${KTX_INCLUDE_DIR})
+        rami_link_engine_library(${KTX_LIBRARY})
+        rami_add_definition(RAMI_HAS_KTX=1)
         set(KTX_FOUND TRUE)
     endif()
 endif()
@@ -269,23 +293,17 @@ target_include_directories(rami_tests PRIVATE
 target_link_libraries(rami_tests PRIVATE rami_engine)
 target_compile_definitions(rami_tests PRIVATE DEBUG_TEST)
 
-# Debug flags - apply to all targets
+# Debug flags - apply to all targets using helper function
 if(DEBUG_TEST)
-    target_compile_definitions(rami PRIVATE DEBUG_TEST)
-    target_compile_definitions(rami_engine PRIVATE DEBUG_TEST)
-    target_compile_definitions(rami_game PRIVATE DEBUG_TEST)
+    rami_add_definition(DEBUG_TEST)
 endif()
 
 if(DEBUG_INPUT)
-    target_compile_definitions(rami PRIVATE DEBUG_INPUT)
-    target_compile_definitions(rami_engine PRIVATE DEBUG_INPUT)
-    target_compile_definitions(rami_game PRIVATE DEBUG_INPUT)
+    rami_add_definition(DEBUG_INPUT)
 endif()
 
 if(DEBUG_SYSTEM)
-    target_compile_definitions(rami PRIVATE DEBUG_SYSTEM)
-    target_compile_definitions(rami_engine PRIVATE DEBUG_SYSTEM)
-    target_compile_definitions(rami_game PRIVATE DEBUG_SYSTEM)
+    rami_add_definition(DEBUG_SYSTEM)
 endif()
 
 # Compiler warnings

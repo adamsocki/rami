@@ -1910,6 +1910,13 @@ static int select_env_file(char* out, size_t out_size, const char* dir_path, con
         }
     }
 
+    written = snprintf(filename, sizeof(filename), "%s.png", base_name);
+    if (written > 0 && (size_t)written < sizeof(filename)) {
+        if (build_env_path(out, out_size, dir_path, filename) && file_exists(out)) {
+            return 1;
+        }
+    }
+
     return 0;
 }
 

@@ -4,7 +4,9 @@
 	"version":	1,
 	"mode":	"3D",
 	"background":	{
-		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224]
+		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224],
+		"skybox":	"/Users/adamsocki/dev/cpp/rami/assets/skyboxes/synthwave",
+		"use_skybox":	true
 	},
 	"entities":	[{
 			"name":	"GameManager",
@@ -12,7 +14,7 @@
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[-1.7161761522293091, 0, 31.881313323974609]
+					"position":	[-4.789586067199707, 0, 33.473106384277344]
 				},
 				"script":	{
 					"scripts":	[{
@@ -27,7 +29,7 @@
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[14.12346076965332, 0.899999976158142, 29.200063705444336]
+					"position":	[11.050051689147949, 0.899999976158142, 30.7918586730957]
 				},
 				"render":	{
 				},
@@ -37,7 +39,7 @@
 							"params":	[5, 10, 20]
 						}, {
 							"name":	"FollowTargetScript",
-							"params":	[0, 2, 1, 0]
+							"params":	[0, 1, 0, 0]
 						}]
 				}
 			}
@@ -90,8 +92,8 @@
 			"role":	"scene",
 			"components":	{
 				"transform":	{
-					"position":	[4.4619998931884766, 5.9260001182556152, 5.0879998207092285],
-					"rotation":	[-0.2495797723531723, -2.0995612144470215, 0]
+					"position":	[1.5677371025085449, 0.43403708934783936, 9.9013023376464844],
+					"rotation":	[-0.17259334027767181, -1.55773663520813, 0]
 				},
 				"camera":	{
 					"type":	"free",
@@ -141,6 +143,17 @@
 								"FastMove":	0
 							}
 						}]
+				}
+			}
+		}, {
+			"name":	"Prop",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, -15.800000190734863]
+				},
+				"render":	{
+					"model":	"models/realistic_building.glb"
 				}
 			}
 		}]

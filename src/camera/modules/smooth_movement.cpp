@@ -50,6 +50,9 @@ static void UpdateSmoothVector(const float* target, float* actual, float* veloci
     float distance = Vec3Length(toTarget);
 
     if (distance < SMOOTH_MOVEMENT_EPSILON) {
+        if (Vec3Length(velocity) < SMOOTH_MOVEMENT_EPSILON) {
+            return;
+        }
         ApplyDamping(velocity, damping, dt);
         actual[0] += velocity[0] * dt;
         actual[1] += velocity[1] * dt;

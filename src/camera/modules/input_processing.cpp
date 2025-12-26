@@ -182,19 +182,42 @@ static void InputProcessingModuleUpdate(void* moduleData, struct CameraRigCompon
 
     NormalizeMoveInput(moveInput);
 
+    int hasMoveInput = (moveInput[0] != 0.0f || moveInput[1] != 0.0f || moveInput[2] != 0.0f);
+    int hasLookInput = (lookInput[0] != 0.0f || lookInput[1] != 0.0f);
+    int hasZoomInput = (zoomInput != 0.0f);
+
+    if (hasLookInput) {
+        float yawDelta = lookInput[0] * module->rotationSensitivity;
+        float pitchDelta = lookInput[1] * module->rotationSensitivity;
+        rig->targetRotation[1] += yawDelta;
+        rig->targetRotation[0] += pitchDelta;
+    }
+
+    if (module->pitchMin < module->pitchMax) {
+        rig->targetRotation[0] = ClampFloat(rig->targetRotation[0], module->pitchMin, module->pitchMax);
+    }
+
+    if (!hasMoveInput && !hasZoomInput) {
+        return;
+    }
+
+    int needsBasis = module->useLocalSpace && (hasMoveInput || hasZoomInput);
+    float front[3] = {0.0f, 0.0f, -1.0f};
+    float right[3] = {1.0f, 0.0f, 0.0f};
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    if (needsBasis) {
+        CalculateBasisFromRotation(rig->targetRotation, front, right, up);
+    }
+
     if (dt > 0.0f) {
         float moveScale = module->moveSensitivity;
         if (module->fastMove) {
             moveScale *= module->fastMoveMultiplier;
         }
 
-        if (moveScale != 0.0f) {
+        if (moveScale != 0.0f && hasMoveInput) {
             float deltaMove[3] = {0.0f, 0.0f, 0.0f};
             if (module->useLocalSpace) {
-                float front[3];
-                float right[3];
-                float up[3];
-                CalculateBasisFromRotation(rig->targetRotation, front, right, up);
                 deltaMove[0] = right[0] * moveInput[0] + up[0] * moveInput[1] + front[0] * moveInput[2];
                 deltaMove[1] = right[1] * moveInput[0] + up[1] * moveInput[1] + front[1] * moveInput[2];
                 deltaMove[2] = right[2] * moveInput[0] + up[2] * moveInput[1] + front[2] * moveInput[2];
@@ -214,21 +237,12 @@ static void InputProcessingModuleUpdate(void* moduleData, struct CameraRigCompon
         }
     }
 
-    float yawDelta = lookInput[0] * module->rotationSensitivity;
-    float pitchDelta = lookInput[1] * module->rotationSensitivity;
-    rig->targetRotation[1] += yawDelta;
-    rig->targetRotation[0] += pitchDelta;
-
-    if (module->pitchMin < module->pitchMax) {
-        rig->targetRotation[0] = ClampFloat(rig->targetRotation[0], module->pitchMin, module->pitchMax);
-    }
-
     if (zoomInput != 0.0f) {
-        float forward[3] = {0.0f, 0.0f, -1.0f};
-        if (module->useLocalSpace) {
-            float right[3];
-            float up[3];
-            CalculateBasisFromRotation(rig->targetRotation, forward, right, up);
+        float forward[3] = {front[0], front[1], front[2]};
+        if (!module->useLocalSpace) {
+            forward[0] = 0.0f;
+            forward[1] = 0.0f;
+            forward[2] = -1.0f;
         }
         float zoomDelta = zoomInput * module->zoomSensitivity;
         rig->targetPosition[0] += forward[0] * zoomDelta;

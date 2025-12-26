@@ -177,6 +177,7 @@ static void CollisionAvoidanceModuleUpdate(void* moduleData, struct CameraRigCom
                                            struct LevelData* level, float dt) {
     struct CollisionAvoidanceModule* module = (struct CollisionAvoidanceModule*)moduleData;
     if (!module || !rig || !level) return;
+    if (level->components.collider_count <= 0) return;
 
     struct CollisionAvoidanceContext context;
     context.level = level;
