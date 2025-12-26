@@ -1,5 +1,7 @@
 #include "editor_ui.h"
 #include "asset_browser.h"
+#include "camera_preview_ui.h"
+#include "camera_rig_editor.h"
 #include "undo_redo.h"
 #include "script_watcher.h"
 #include "entity_picker.h"
@@ -559,6 +561,8 @@ void RenderEditorUI(void) {
         RenderDebugPanel();
     }
 
+    RenderCameraPreviewWindows();
+
     // Render entity picker popup (if open)
     if (g_editor_state.level) {
         RenderEntityPickerPopup(g_editor_state.level);
@@ -722,6 +726,9 @@ void RenderEditorMenuBar(void) {
             ImGui::MenuItem("Asset Browser", NULL, &s_show_asset_browser);
             ImGui::Separator();
             ImGui::MenuItem("Debug Panel", "F3", &s_show_debug_panel);
+            if (ImGui::MenuItem("New Camera Preview")) {
+                OpenNewCameraPreview();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Save Layout", "Ctrl+Shift+K")) {
                 SaveEditorLayout();
@@ -1408,6 +1415,21 @@ void RenderPropertyPanel(void) {
             }
         }
 
+        // Camera rig component
+        if (entity->component_mask & Component_CameraRig) {
+            RenderSectionSeparator();
+            struct CameraRigComponent* rig = GetLECameraRig(
+                &g_editor_state.level->entity_table,
+                &g_editor_state.level->components,
+                g_editor_state.selected
+            );
+
+            if (rig && RenderComponentHeader("Camera Rig", &rig->header.enabled, Component_CameraRig, g_editor_state.selected)) {
+                int changed = DrawCameraRigEditorUI(rig);
+                if (changed) MarkLevelDirty();
+            }
+        }
+
         // Light component
         if (entity->component_mask & Component_Light) {
             RenderSectionSeparator();
@@ -1843,6 +1865,12 @@ void RenderPropertyPanel(void) {
                     IsComponentValidForRole(entity->role, Component_Camera)) {
                     if (ImGui::MenuItem("Camera")) {
                         EditorAddComponent(g_editor_state.selected, Component_Camera);
+                    }
+                }
+                if (!(entity->component_mask & Component_CameraRig) &&
+                    IsComponentValidForRole(entity->role, Component_CameraRig)) {
+                    if (ImGui::MenuItem("Camera Rig")) {
+                        EditorAddComponent(g_editor_state.selected, Component_CameraRig);
                     }
                 }
                 if (!(entity->component_mask & Component_Light) &&

@@ -1,4 +1,5 @@
 #include "level_data.h"
+#include "../camera/module_serialization.h"
 #include "../log.h"
 #include "../../external/cjson/cJSON.h"
 #include "entity_reference_serializer.h"
@@ -329,6 +330,14 @@ static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, 
         struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
         if (comp) {
             cJSON_AddItemToObject(components, "camera", SerializeCamera(comp));
+        }
+    }
+
+    // Camera rig
+    if (entity->component_mask & Component_CameraRig) {
+        struct CameraRigComponent* comp = GetLECameraRig(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "camera_rig", SerializeCameraRigComponent(comp));
         }
     }
 

@@ -5,7 +5,7 @@
 
 // Component compatibility table
 static int g_component_compatibility[4][Component_Count] = {
-    // Scene: Transform, Camera, Gravity, Background, Light, Hierarchy
+    // Scene: Transform, Camera, CameraRig, Gravity, Background, Light, Hierarchy
     [Role_Scene] = {
         [0] = 1,  // Transform
         [1] = 0,  // Render
@@ -18,6 +18,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [8] = 0,  // Transition
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
+        [11] = 1, // CameraRig
     },
     // Prop: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Prop] = {
@@ -32,6 +33,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [8] = 0,  // Transition
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
+        [11] = 0, // CameraRig
     },
     // Character: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Character] = {
@@ -46,6 +48,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [8] = 0,  // Transition
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
+        [11] = 0, // CameraRig
     },
     // System: Transform, Collider (triggers), SpawnPoint, Transition, Hierarchy
     [Role_System] = {
@@ -60,6 +63,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [8] = 1,  // Transition
         [9] = 0,  // Light
         [10] = 1, // Hierarchy
+        [11] = 0, // CameraRig
     },
 };
 
@@ -77,6 +81,7 @@ static int GetComponentIndex(enum ComponentType type) {
         case Component_Transition: return 8;
         case Component_Light: return 9;
         case Component_Hierarchy: return 10;
+        case Component_CameraRig: return 11;
         default: return -1;
     }
 }
@@ -365,6 +370,9 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
         case Component_Camera:
             index = AllocateCamera(arrays);
             break;
+        case Component_CameraRig:
+            index = AllocateCameraRig(arrays);
+            break;
         case Component_Light:
             index = AllocateLight(arrays);
             break;
@@ -446,6 +454,15 @@ struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct Componen
     int index = entity->component_indices[GetComponentIndex(Component_Camera)];
     if (index < 0 || index >= arrays->camera_count) return NULL;
     return &arrays->cameras[index];
+}
+
+struct CameraRigComponent* GetLECameraRig(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+
+    int index = entity->component_indices[GetComponentIndex(Component_CameraRig)];
+    if (index < 0 || index >= arrays->cameraRigCount) return NULL;
+    return &arrays->cameraRigs[index];
 }
 
 struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {

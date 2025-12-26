@@ -16,8 +16,10 @@
 #include "entity.h"
 #include "rami.h"
 #include "imgui_integration.h"
+#include "../external/imgui/backends/imgui_impl_vulkan.h"
 #include "editor/editor_state.h"
 #include "editor/debug_render.h"
+#include "editor/camera_preview_manager.h"
 #include "systems/camera_system.h"
 #include "systems/light_system.h"
 #include "core/model_cache.h"
@@ -687,6 +689,85 @@ static void create_render_pass() {
     if (vkCreateRenderPass(vk_ctx->device, &render_pass_info, NULL, &vk_ctx->render_pass) != VK_SUCCESS) {
         fprintf(stderr, "Failed to create render pass\n");
         return;
+    }
+}
+
+static void create_preview_render_pass() {
+    VkAttachmentDescription color_attachment = {};
+    color_attachment.format = vk_ctx->swapchain_image_format;
+    color_attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color_attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color_attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    color_attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    color_attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkAttachmentDescription depth_attachment = {};
+    depth_attachment.format = find_depth_format();
+    depth_attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth_attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    depth_attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth_attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depth_attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference color_attachment_ref = {};
+    color_attachment_ref.attachment = 0;
+    color_attachment_ref.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference depth_attachment_ref = {};
+    depth_attachment_ref.attachment = 1;
+    depth_attachment_ref.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkSubpassDescription subpass = {};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &color_attachment_ref;
+    subpass.pDepthStencilAttachment = &depth_attachment_ref;
+
+    VkSubpassDependency dependency = {};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependency.srcAccessMask = 0;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+    VkAttachmentDescription attachments[] = {color_attachment, depth_attachment};
+
+    VkRenderPassCreateInfo render_pass_info = {};
+    render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    render_pass_info.attachmentCount = 2;
+    render_pass_info.pAttachments = attachments;
+    render_pass_info.subpassCount = 1;
+    render_pass_info.pSubpasses = &subpass;
+    render_pass_info.dependencyCount = 1;
+    render_pass_info.pDependencies = &dependency;
+
+    if (vkCreateRenderPass(vk_ctx->device, &render_pass_info, NULL, &vk_ctx->preview_render_pass) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create preview render pass\n");
+        return;
+    }
+}
+
+static void create_preview_sampler() {
+    VkSamplerCreateInfo sampler_info = {};
+    sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sampler_info.magFilter = VK_FILTER_LINEAR;
+    sampler_info.minFilter = VK_FILTER_LINEAR;
+    sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler_info.anisotropyEnable = VK_FALSE;
+    sampler_info.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+    sampler_info.unnormalizedCoordinates = VK_FALSE;
+    sampler_info.compareEnable = VK_FALSE;
+    sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+
+    if (vkCreateSampler(vk_ctx->device, &sampler_info, NULL, &vk_ctx->preview_sampler) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create preview sampler\n");
     }
 }
 
@@ -2863,6 +2944,8 @@ int InitVulkan(GLFWwindow* window, int width, int height) {
     create_swapchain(width, height);
     create_image_views();
     create_render_pass();
+    create_preview_render_pass();
+    create_preview_sampler();
     create_command_pool();
     create_descriptor_set_layout();
     create_lighting_descriptor_set_layout();
@@ -3083,9 +3166,19 @@ void CleanupVulkan() {
     if (vk_ctx->pipeline_layout != VK_NULL_HANDLE) {
         vkDestroyPipelineLayout(vk_ctx->device, vk_ctx->pipeline_layout, NULL);
     }
+
+    if (vk_ctx->preview_sampler != VK_NULL_HANDLE) {
+        vkDestroySampler(vk_ctx->device, vk_ctx->preview_sampler, NULL);
+        vk_ctx->preview_sampler = VK_NULL_HANDLE;
+    }
     
     if (vk_ctx->render_pass != VK_NULL_HANDLE) {
         vkDestroyRenderPass(vk_ctx->device, vk_ctx->render_pass, NULL);
+    }
+
+    if (vk_ctx->preview_render_pass != VK_NULL_HANDLE) {
+        vkDestroyRenderPass(vk_ctx->device, vk_ctx->preview_render_pass, NULL);
+        vk_ctx->preview_render_pass = VK_NULL_HANDLE;
     }
     
     if (vk_ctx->swapchain_image_views) {
@@ -3232,93 +3325,17 @@ static void collect_le_entity_instance(struct LEEntity* entity, struct LEEntityH
     AddInstance(entity_model, render->color, render->mesh_index);
 }
 
-static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image_index) {
-    VkCommandBufferBeginInfo begin_info = {};
-    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+struct PushConstantsData {
+    mat4 view_proj;
+    float camera_pos[4];
+};
 
-    if (vkBeginCommandBuffer(command_buffer, &begin_info) != VK_SUCCESS) {
-        fprintf(stderr, "Failed to begin recording command buffer\n");
-        return;
-    }
-
-    VkRenderPassBeginInfo render_pass_info = {};
-    render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    render_pass_info.renderPass = vk_ctx->render_pass;
-    render_pass_info.framebuffer = vk_ctx->swapchain_framebuffers[image_index];
-    render_pass_info.renderArea.offset.x = 0;
-    render_pass_info.renderArea.offset.y = 0;
-    render_pass_info.renderArea.extent = vk_ctx->swapchain_extent;
-
-    VkClearValue clear_values[2];
-    float clear_r = 0.0f;
-    float clear_g = 0.0f;
-    float clear_b = 0.0f;
-    if (rami) {
-        clear_r = rami->backgroundColor[0];
-        clear_g = rami->backgroundColor[1];
-        clear_b = rami->backgroundColor[2];
-    }
-    clear_values[0].color = {{clear_r, clear_g, clear_b, 1.0f}};
-    clear_values[1].depthStencil = {1.0f, 0};
-    render_pass_info.clearValueCount = 2;
-    render_pass_info.pClearValues = clear_values;
-
-    vkCmdBeginRenderPass(command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
-
-    // Set dynamic viewport and scissor
-    VkViewport viewport = {};
-    viewport.x = 0.0f;
-    viewport.y = 0.0f;
-    viewport.width = (float)vk_ctx->swapchain_extent.width;
-    viewport.height = (float)vk_ctx->swapchain_extent.height;
-    viewport.minDepth = 0.0f;
-    viewport.maxDepth = 1.0f;
-    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
-
-    VkRect2D scissor = {};
-    scissor.offset.x = 0;
-    scissor.offset.y = 0;
-    scissor.extent = vk_ctx->swapchain_extent;
-    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
-
-    // Calculate view-projection matrix from camera
-    mat4 view, projection, view_proj;
-    float aspect_ratio = (float)vk_ctx->swapchain_extent.width / (float)vk_ctx->swapchain_extent.height;
-    
-    if (g_camera_system.level) {
-        GetCameraViewMatrix(view);
-        GetCameraProjectionMatrix(aspect_ratio, projection);
-    } else {
-        // Calculate target from position + front
-        float target[3];
-        target[0] = rami->camera.position[0] + rami->camera.front[0];
-        target[1] = rami->camera.position[1] + rami->camera.front[1];
-        target[2] = rami->camera.position[2] + rami->camera.front[2];
-        
-        Mat4LookAt(rami->camera.position, target, rami->camera.up, view);
-        Mat4Perspective(rami->camera.fov, aspect_ratio,
-                        rami->camera.near_plane, rami->camera.far_plane, projection);
-    }
-    
-    Mat4Multiply(projection, view, view_proj);
-
-    float camera_pos[3];
-    if (g_camera_system.level) {
-        GetCameraPosition(camera_pos);
-    } else {
-        camera_pos[0] = rami->camera.position[0];
-        camera_pos[1] = rami->camera.position[1];
-        camera_pos[2] = rami->camera.position[2];
-    }
-
-    struct PushConstantsData {
-        mat4 view_proj;
-        float camera_pos[4];
-    } pc_data;
+static void record_scene_draws(VkCommandBuffer command_buffer, const mat4 view_proj, const float* camera_pos) {
+    struct PushConstantsData pc_data;
     memcpy(pc_data.view_proj, view_proj, sizeof(mat4));
-    pc_data.camera_pos[0] = camera_pos[0];
-    pc_data.camera_pos[1] = camera_pos[1];
-    pc_data.camera_pos[2] = camera_pos[2];
+    pc_data.camera_pos[0] = camera_pos ? camera_pos[0] : 0.0f;
+    pc_data.camera_pos[1] = camera_pos ? camera_pos[1] : 0.0f;
+    pc_data.camera_pos[2] = camera_pos ? camera_pos[2] : 0.0f;
     pc_data.camera_pos[3] = 1.0f;
 
     vkCmdPushConstants(command_buffer, vk_ctx->pipeline_layout,
@@ -3412,6 +3429,88 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
             }
         }
     }
+}
+
+static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image_index) {
+    VkCommandBufferBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+
+    if (vkBeginCommandBuffer(command_buffer, &begin_info) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to begin recording command buffer\n");
+        return;
+    }
+
+    VkRenderPassBeginInfo render_pass_info = {};
+    render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    render_pass_info.renderPass = vk_ctx->render_pass;
+    render_pass_info.framebuffer = vk_ctx->swapchain_framebuffers[image_index];
+    render_pass_info.renderArea.offset.x = 0;
+    render_pass_info.renderArea.offset.y = 0;
+    render_pass_info.renderArea.extent = vk_ctx->swapchain_extent;
+
+    VkClearValue clear_values[2];
+    float clear_r = 0.0f;
+    float clear_g = 0.0f;
+    float clear_b = 0.0f;
+    if (rami) {
+        clear_r = rami->backgroundColor[0];
+        clear_g = rami->backgroundColor[1];
+        clear_b = rami->backgroundColor[2];
+    }
+    clear_values[0].color = {{clear_r, clear_g, clear_b, 1.0f}};
+    clear_values[1].depthStencil = {1.0f, 0};
+    render_pass_info.clearValueCount = 2;
+    render_pass_info.pClearValues = clear_values;
+
+    vkCmdBeginRenderPass(command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
+
+    // Set dynamic viewport and scissor
+    VkViewport viewport = {};
+    viewport.x = 0.0f;
+    viewport.y = 0.0f;
+    viewport.width = (float)vk_ctx->swapchain_extent.width;
+    viewport.height = (float)vk_ctx->swapchain_extent.height;
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+
+    VkRect2D scissor = {};
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent = vk_ctx->swapchain_extent;
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
+    // Calculate view-projection matrix from camera
+    mat4 view, projection, view_proj;
+    float aspect_ratio = (float)vk_ctx->swapchain_extent.width / (float)vk_ctx->swapchain_extent.height;
+    
+    if (g_camera_system.level) {
+        GetCameraViewMatrix(view);
+        GetCameraProjectionMatrix(aspect_ratio, projection);
+    } else {
+        // Calculate target from position + front
+        float target[3];
+        target[0] = rami->camera.position[0] + rami->camera.front[0];
+        target[1] = rami->camera.position[1] + rami->camera.front[1];
+        target[2] = rami->camera.position[2] + rami->camera.front[2];
+        
+        Mat4LookAt(rami->camera.position, target, rami->camera.up, view);
+        Mat4Perspective(rami->camera.fov, aspect_ratio,
+                        rami->camera.near_plane, rami->camera.far_plane, projection);
+    }
+    
+    Mat4Multiply(projection, view, view_proj);
+
+    float camera_pos[3];
+    if (g_camera_system.level) {
+        GetCameraPosition(camera_pos);
+    } else {
+        camera_pos[0] = rami->camera.position[0];
+        camera_pos[1] = rami->camera.position[1];
+        camera_pos[2] = rami->camera.position[2];
+    }
+
+    record_scene_draws(command_buffer, view_proj, camera_pos);
 
     // Render debug lines (grid, axes, etc.)
     if (IsDebugRendererInitialized()) {
@@ -3438,6 +3537,9 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
                 AddDebugFrustum(level_view, level_proj, frustum_color);
             }
         }
+        if (g_debug_render.show_camera_frustum) {
+            RenderCameraPreviewFrustums();
+        }
         RenderDebugLines(command_buffer, (const float*)view_proj);
     }
 
@@ -3452,12 +3554,227 @@ static void record_command_buffer(VkCommandBuffer command_buffer, uint32_t image
     }
 }
 
+int CreateRenderTarget(struct RenderTarget* target, uint32_t width, uint32_t height) {
+    if (!vk_ctx || !target || width == 0 || height == 0) return 0;
+    if (vk_ctx->preview_render_pass == VK_NULL_HANDLE) return 0;
+
+    memset(target, 0, sizeof(struct RenderTarget));
+
+    create_image(width, height, vk_ctx->swapchain_image_format, VK_IMAGE_TILING_OPTIMAL,
+                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &target->image, &target->memory);
+    if (target->image == VK_NULL_HANDLE || target->memory == VK_NULL_HANDLE) {
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    target->view = create_image_view(target->image, vk_ctx->swapchain_image_format, VK_IMAGE_ASPECT_COLOR_BIT);
+    if (target->view == VK_NULL_HANDLE) {
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    VkFormat depth_format = find_depth_format();
+    create_image(width, height, depth_format, VK_IMAGE_TILING_OPTIMAL,
+                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                 &target->depth_image, &target->depth_memory);
+    if (target->depth_image == VK_NULL_HANDLE || target->depth_memory == VK_NULL_HANDLE) {
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    target->depth_view = create_image_view(target->depth_image, depth_format, VK_IMAGE_ASPECT_DEPTH_BIT);
+    if (target->depth_view == VK_NULL_HANDLE) {
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    VkImageView attachments[] = {
+        target->view,
+        target->depth_view
+    };
+
+    VkFramebufferCreateInfo framebuffer_info = {};
+    framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    framebuffer_info.renderPass = vk_ctx->preview_render_pass;
+    framebuffer_info.attachmentCount = 2;
+    framebuffer_info.pAttachments = attachments;
+    framebuffer_info.width = width;
+    framebuffer_info.height = height;
+    framebuffer_info.layers = 1;
+
+    if (vkCreateFramebuffer(vk_ctx->device, &framebuffer_info, NULL, &target->framebuffer) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to create preview framebuffer\n");
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    if (!rami || !rami->imguiInitialized || vk_ctx->preview_sampler == VK_NULL_HANDLE) {
+        fprintf(stderr, "ImGui not initialized for preview render target\n");
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    target->descriptor_set = ImGui_ImplVulkan_AddTexture(vk_ctx->preview_sampler, target->view,
+                                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (target->descriptor_set == VK_NULL_HANDLE) {
+        fprintf(stderr, "Failed to create preview descriptor set\n");
+        DestroyRenderTarget(target);
+        return 0;
+    }
+
+    target->width = width;
+    target->height = height;
+
+    return 1;
+}
+
+void DestroyRenderTarget(struct RenderTarget* target) {
+    if (!vk_ctx || !target) return;
+
+    if (target->descriptor_set != VK_NULL_HANDLE && rami && rami->imguiInitialized) {
+        ImGui_ImplVulkan_RemoveTexture(target->descriptor_set);
+        target->descriptor_set = VK_NULL_HANDLE;
+    }
+
+    if (target->framebuffer != VK_NULL_HANDLE) {
+        vkDestroyFramebuffer(vk_ctx->device, target->framebuffer, NULL);
+        target->framebuffer = VK_NULL_HANDLE;
+    }
+    if (target->view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, target->view, NULL);
+        target->view = VK_NULL_HANDLE;
+    }
+    if (target->image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, target->image, NULL);
+        target->image = VK_NULL_HANDLE;
+    }
+    if (target->memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, target->memory, NULL);
+        target->memory = VK_NULL_HANDLE;
+    }
+    if (target->depth_view != VK_NULL_HANDLE) {
+        vkDestroyImageView(vk_ctx->device, target->depth_view, NULL);
+        target->depth_view = VK_NULL_HANDLE;
+    }
+    if (target->depth_image != VK_NULL_HANDLE) {
+        vkDestroyImage(vk_ctx->device, target->depth_image, NULL);
+        target->depth_image = VK_NULL_HANDLE;
+    }
+    if (target->depth_memory != VK_NULL_HANDLE) {
+        vkFreeMemory(vk_ctx->device, target->depth_memory, NULL);
+        target->depth_memory = VK_NULL_HANDLE;
+    }
+
+    target->width = 0;
+    target->height = 0;
+}
+
+int RenderSceneToTarget(const float* view_matrix, const float* projection_matrix,
+                        const float* camera_pos, struct RenderTarget* target) {
+    if (!vk_ctx || !target || !view_matrix || !projection_matrix) return 0;
+    if (target->framebuffer == VK_NULL_HANDLE) return 0;
+
+    VkCommandBuffer command_buffer;
+    VkCommandBufferAllocateInfo alloc_info = {};
+    alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    alloc_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    alloc_info.commandPool = vk_ctx->command_pool;
+    alloc_info.commandBufferCount = 1;
+
+    if (vkAllocateCommandBuffers(vk_ctx->device, &alloc_info, &command_buffer) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to allocate preview command buffer\n");
+        return 0;
+    }
+
+    VkCommandBufferBeginInfo begin_info = {};
+    begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+    if (vkBeginCommandBuffer(command_buffer, &begin_info) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to begin preview command buffer\n");
+        vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+        return 0;
+    }
+
+    VkRenderPassBeginInfo render_pass_info = {};
+    render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    render_pass_info.renderPass = vk_ctx->preview_render_pass;
+    render_pass_info.framebuffer = target->framebuffer;
+    render_pass_info.renderArea.offset.x = 0;
+    render_pass_info.renderArea.offset.y = 0;
+    render_pass_info.renderArea.extent.width = target->width;
+    render_pass_info.renderArea.extent.height = target->height;
+
+    VkClearValue clear_values[2];
+    float clear_r = 0.0f;
+    float clear_g = 0.0f;
+    float clear_b = 0.0f;
+    if (rami) {
+        clear_r = rami->backgroundColor[0];
+        clear_g = rami->backgroundColor[1];
+        clear_b = rami->backgroundColor[2];
+    }
+    clear_values[0].color = {{clear_r, clear_g, clear_b, 1.0f}};
+    clear_values[1].depthStencil = {1.0f, 0};
+    render_pass_info.clearValueCount = 2;
+    render_pass_info.pClearValues = clear_values;
+
+    vkCmdBeginRenderPass(command_buffer, &render_pass_info, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkViewport viewport = {};
+    viewport.x = 0.0f;
+    viewport.y = 0.0f;
+    viewport.width = (float)target->width;
+    viewport.height = (float)target->height;
+    viewport.minDepth = 0.0f;
+    viewport.maxDepth = 1.0f;
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+
+    VkRect2D scissor = {};
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent.width = target->width;
+    scissor.extent.height = target->height;
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
+    mat4 view_proj;
+    Mat4Multiply(projection_matrix, view_matrix, view_proj);
+
+    record_scene_draws(command_buffer, view_proj, camera_pos);
+
+    vkCmdEndRenderPass(command_buffer);
+
+    if (vkEndCommandBuffer(command_buffer) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to record preview command buffer\n");
+        vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+        return 0;
+    }
+
+    VkSubmitInfo submit_info = {};
+    submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit_info.commandBufferCount = 1;
+    submit_info.pCommandBuffers = &command_buffer;
+
+    if (vkQueueSubmit(vk_ctx->graphics_queue, 1, &submit_info, VK_NULL_HANDLE) != VK_SUCCESS) {
+        fprintf(stderr, "Failed to submit preview command buffer\n");
+        vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+        return 0;
+    }
+
+    vkQueueWaitIdle(vk_ctx->graphics_queue);
+    vkFreeCommandBuffers(vk_ctx->device, vk_ctx->command_pool, 1, &command_buffer);
+
+    return 1;
+}
+
 void DrawFrame() {
     if (!vk_ctx) return;
 
     vkWaitForFences(vk_ctx->device, 1, &vk_ctx->in_flight_fences[vk_ctx->current_frame], VK_TRUE, UINT64_MAX);
 
     update_lighting_ubo(vk_ctx->current_frame);
+    RenderCameraPreviewTargets();
 
     uint32_t image_index;
     VkResult acquire_result = vkAcquireNextImageKHR(vk_ctx->device, vk_ctx->swapchain, UINT64_MAX, 

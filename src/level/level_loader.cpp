@@ -1,4 +1,5 @@
 #include "level_data.h"
+#include "../camera/module_serialization.h"
 #include "../log.h"
 #include "../../external/cjson/cJSON.h"
 #include "entity_reference_serializer.h"
@@ -409,6 +410,27 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
             AddLEComponent(&level->entity_table, &level->components, handle, Component_Camera);
             struct CameraComponent* comp = GetLECamera(&level->entity_table, &level->components, handle);
             if (comp) ParseCameraComponent(camera, comp);
+        }
+
+        // Camera rig
+        cJSON* camera_rig = cJSON_GetObjectItem(components, "camera_rig");
+        if (camera_rig) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_CameraRig);
+            struct CameraRigComponent* rig = GetLECameraRig(&level->entity_table, &level->components, handle);
+            if (rig) {
+                DeserializeCameraRigComponent(camera_rig, rig);
+
+                struct TransformComponent* transform = GetLETransform(
+                    &level->entity_table, &level->components, handle);
+                if (transform) {
+                    memcpy(rig->targetPosition, transform->position, sizeof(rig->targetPosition));
+                    memcpy(rig->actualPosition, transform->position, sizeof(rig->actualPosition));
+                    memcpy(rig->targetRotation, transform->rotation, sizeof(rig->targetRotation));
+                    memcpy(rig->actualRotation, transform->rotation, sizeof(rig->actualRotation));
+                    memset(rig->velocity, 0, sizeof(rig->velocity));
+                    memset(rig->angularVelocity, 0, sizeof(rig->angularVelocity));
+                }
+            }
         }
 
         // Light

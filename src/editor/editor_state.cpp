@@ -1,4 +1,5 @@
 #include "editor_state.h"
+#include "camera_preview_manager.h"
 #include "undo_redo.h"
 #include "script_watcher.h"
 #include "../core/entity_hierarchy.h"
@@ -96,6 +97,8 @@ void InitEditorState(void) {
     
     g_editor_state.new_entity_role = Role_Prop;
     strcpy(g_editor_state.new_entity_name, "New Entity");
+
+    InitCameraPreviewManager();
     
     // Initialize script watcher
     extern struct ScriptWatcher g_script_watcher;
@@ -105,6 +108,8 @@ void InitEditorState(void) {
 }
 
 void CleanupEditorState(void) {
+    SaveCameraPreviewLayout();
+    CleanupCameraPreviewManager();
     LOG_SYSTEM("Editor state cleaned up\n");
 }
 
@@ -414,8 +419,10 @@ struct LEEntityHandle EditorCreateCharacterEntity(const char* name, const char* 
 struct LEEntityHandle EditorCreateCameraEntity(const char* name, enum CameraMode mode,
                                                float x, float y, float z) {
     if (!g_editor_state.level) return InvalidLEEntityHandle();
-    
-    struct LEEntityHandle handle = CreateCameraEntity(g_editor_state.level, name, mode, x, y, z);
+
+    (void)mode;
+    struct LEEntityHandle handle =
+        CreateCameraRigEntity(g_editor_state.level, name, CameraRigPreset_Gameplay, x, y, z);
     return finalize_created_entity(handle);
 }
 

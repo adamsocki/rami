@@ -58,6 +58,9 @@ void ToggleEditorCamera(void);
 	// Level camera control (active level camera entity)
 	void MoveLevelCamera(int forward, int backward, int left, int right, int up, int down, float dt);
 	void RotateLevelCamera(float yaw_offset, float pitch_offset);
+	int SetLevelCameraInput(float moveX, float moveY, float moveZ,
+	                        float lookX, float lookY, float zoom,
+	                        int fastMove);
 
 // Get current view/projection matrices
 void GetCameraViewMatrix(float* out_matrix);

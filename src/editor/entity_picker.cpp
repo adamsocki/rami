@@ -27,6 +27,7 @@ const char* GetComponentTypeName(enum ComponentType type) {
         case Component_Script:     return "Script";
         case Component_Collider:   return "Collider";
         case Component_Camera:     return "Camera";
+        case Component_CameraRig:  return "CameraRig";
         case Component_Light:      return "Light";
         case Component_SpawnPoint: return "SpawnPoint";
         case Component_Transition: return "Transition";

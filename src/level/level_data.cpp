@@ -1,4 +1,5 @@
 #include "level_data.h"
+#include "../camera/camera_modules.h"
 #include "../log.h"
 #include <string.h>
 
@@ -140,6 +141,26 @@ struct LEEntityHandle CreateCharacterEntity(struct LevelData* level, const char*
     return handle;
 }
 
+unsigned int GetCameraRigPresetModules(enum CameraRigPreset preset) {
+    switch (preset) {
+        case CameraRigPreset_Editor:
+            return CAMERA_MODULE_BIT(Module_InputProcessing) |
+                   CAMERA_MODULE_BIT(Module_SmoothMovement) |
+                   CAMERA_MODULE_BIT(Module_Constraints);
+        case CameraRigPreset_Gameplay:
+            return CAMERA_MODULE_BIT(Module_InputProcessing) |
+                   CAMERA_MODULE_BIT(Module_SmoothMovement) |
+                   CAMERA_MODULE_BIT(Module_CollisionAvoidance);
+        case CameraRigPreset_Cinematic:
+            return CAMERA_MODULE_BIT(Module_SmoothMovement) |
+                   CAMERA_MODULE_BIT(Module_SpringDamper) |
+                   CAMERA_MODULE_BIT(Module_OrbitalMovement);
+        default:
+            return CAMERA_MODULE_BIT(Module_SmoothMovement) |
+                   CAMERA_MODULE_BIT(Module_InputProcessing);
+    }
+}
+
 struct LEEntityHandle CreateCameraEntity(struct LevelData* level, const char* name, enum CameraMode mode,
                                          float x, float y, float z) {
     if (!level) return InvalidLEEntityHandle();
@@ -165,6 +186,52 @@ struct LEEntityHandle CreateCameraEntity(struct LevelData* level, const char* na
         InitCameraComponent(camera, mode);
     }
     
+    return handle;
+}
+
+struct LEEntityHandle CreateCameraRigEntity(struct LevelData* level, const char* name, enum CameraRigPreset preset,
+                                            float x, float y, float z) {
+    if (!level) return InvalidLEEntityHandle();
+
+    struct LEEntityHandle handle = CreateLevelEntity(level, Role_Scene, name);
+    if (!IsValidLEHandle(&level->entity_table, handle)) return handle;
+
+    AddLEComponent(&level->entity_table, &level->components, handle, Component_Camera);
+    AddLEComponent(&level->entity_table, &level->components, handle, Component_CameraRig);
+
+    struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
+    if (transform) {
+        transform->position[0] = x;
+        transform->position[1] = y;
+        transform->position[2] = z;
+        transform->rotation[1] = -3.14159f / 2.0f; // Look towards -Z by default
+    }
+
+    struct CameraComponent* camera = GetLECamera(&level->entity_table, &level->components, handle);
+    if (camera) {
+        InitCameraComponent(camera, CameraMode_Free);
+    }
+
+    struct CameraRigComponent* rig = GetLECameraRig(&level->entity_table, &level->components, handle);
+    if (rig) {
+        rig->activeModules = GetCameraRigPresetModules(preset);
+        rig->targetPosition[0] = x;
+        rig->targetPosition[1] = y;
+        rig->targetPosition[2] = z;
+        rig->actualPosition[0] = x;
+        rig->actualPosition[1] = y;
+        rig->actualPosition[2] = z;
+        if (transform) {
+            rig->targetRotation[0] = transform->rotation[0];
+            rig->targetRotation[1] = transform->rotation[1];
+            rig->targetRotation[2] = transform->rotation[2];
+            rig->actualRotation[0] = transform->rotation[0];
+            rig->actualRotation[1] = transform->rotation[1];
+            rig->actualRotation[2] = transform->rotation[2];
+        }
+        InitCameraRigModules(rig);
+    }
+
     return handle;
 }
 

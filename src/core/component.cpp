@@ -39,6 +39,7 @@ void ClearComponentArrays(struct ComponentArrays* arrays) {
     arrays->collider_count = 0;
     arrays->light_count = 0;
     arrays->camera_count = 0;
+    arrays->cameraRigCount = 0;
     arrays->spawn_point_count = 0;
     arrays->transition_count = 0;
     arrays->hierarchy_count = 0;
@@ -266,6 +267,16 @@ void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode) {
     }
 }
 
+void InitCameraRigComponent(struct CameraRigComponent* comp) {
+    if (!comp) return;
+
+    memset(comp, 0, sizeof(struct CameraRigComponent));
+    comp->header.type = Component_CameraRig;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+    comp->updatePriority = 50;
+}
+
 void InitLightComponent(struct LightComponent* comp) {
     if (!comp) return;
 
@@ -337,6 +348,15 @@ int AllocateCamera(struct ComponentArrays* arrays) {
     int index = arrays->camera_count;
     InitCameraComponent(&arrays->cameras[index], CameraMode_Free);
     arrays->camera_count++;
+    return index;
+}
+
+int AllocateCameraRig(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->cameraRigCount >= MAX_SCENE_ENTITIES) return -1;
+
+    int index = arrays->cameraRigCount;
+    InitCameraRigComponent(&arrays->cameraRigs[index]);
+    arrays->cameraRigCount++;
     return index;
 }
 

@@ -96,6 +96,7 @@ struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct Compon
 struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
+struct CameraRigComponent* GetLECameraRig(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);

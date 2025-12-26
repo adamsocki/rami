@@ -18,6 +18,12 @@ enum LevelMode {
     LevelMode_3D
 };
 
+enum CameraRigPreset {
+    CameraRigPreset_Editor,
+    CameraRigPreset_Gameplay,
+    CameraRigPreset_Cinematic
+};
+
 // Level data structure
 struct LevelData {
     char name[LEVEL_NAME_LEN];
@@ -60,6 +66,9 @@ struct LEEntityHandle CreateCharacterEntity(struct LevelData* level, const char*
                                             float x, float y, float z);
 struct LEEntityHandle CreateCameraEntity(struct LevelData* level, const char* name, enum CameraMode mode,
                                          float x, float y, float z);
+unsigned int GetCameraRigPresetModules(enum CameraRigPreset preset);
+struct LEEntityHandle CreateCameraRigEntity(struct LevelData* level, const char* name, enum CameraRigPreset preset,
+                                            float x, float y, float z);
 struct LEEntityHandle CreateSpawnPointEntity(struct LevelData* level, const char* name, const char* spawn_tag,
                                              float x, float y, float z);
 struct LEEntityHandle CreateTransitionEntity(struct LevelData* level, const char* name, 

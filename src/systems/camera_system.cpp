@@ -1,4 +1,7 @@
 #include "camera_system.h"
+#include "../camera/camera_modules.h"
+#include "../camera/modules/input_processing.h"
+#include "../core/entity_hierarchy.h"
 #include "../math_util.h"
 #include "../log.h"
 #include <math.h>
@@ -29,6 +32,8 @@ struct ActiveCameraSearch {
     struct LevelData* level;
     struct LEEntityHandle found;
 };
+
+static struct LEEntityHandle FindActiveCameraRig(void);
 
 static void FindActiveCameraIter(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
     (void)entity;
@@ -134,6 +139,116 @@ static int GetActiveLevelCameraComponents(struct TransformComponent** out_transf
     return 1;
 }
 
+static int GetActiveLevelCameraRigComponents(struct TransformComponent** out_transform, struct CameraComponent** out_camera,
+                                             struct CameraRigComponent** out_rig,
+                                             struct HierarchyComponent** out_hierarchy) {
+    if (!out_transform || !out_camera || !out_rig) return 0;
+    *out_transform = NULL;
+    *out_camera = NULL;
+    *out_rig = NULL;
+    if (out_hierarchy) {
+        *out_hierarchy = NULL;
+    }
+
+    if (!g_camera_system.level) return 0;
+
+    struct LEEntityHandle handle = FindActiveCameraRig();
+    if (!IsValidLEHandle(&g_camera_system.level->entity_table, handle)) return 0;
+
+    struct TransformComponent* transform = GetLETransform(
+        &g_camera_system.level->entity_table,
+        &g_camera_system.level->components,
+        handle
+    );
+    struct CameraComponent* camera = GetLECamera(
+        &g_camera_system.level->entity_table,
+        &g_camera_system.level->components,
+        handle
+    );
+    struct CameraRigComponent* rig = GetLECameraRig(
+        &g_camera_system.level->entity_table,
+        &g_camera_system.level->components,
+        handle
+    );
+
+    if (!transform || !camera || !rig) return 0;
+
+    *out_transform = transform;
+    *out_camera = camera;
+    *out_rig = rig;
+    if (out_hierarchy) {
+        *out_hierarchy = GetLEHierarchy(&g_camera_system.level->entity_table,
+                                        &g_camera_system.level->components,
+                                        handle);
+    }
+    return 1;
+}
+
+static struct LEEntityHandle FindActiveCameraRig(void) {
+    if (!g_camera_system.level) return InvalidLEEntityHandle();
+
+    EnsureActiveLevelCamera();
+
+    if (!IsValidLEHandle(&g_camera_system.level->entity_table, g_camera_system.active_camera)) {
+        return InvalidLEEntityHandle();
+    }
+
+    struct LEEntity* entity = GetLEEntity(&g_camera_system.level->entity_table,
+                                          g_camera_system.active_camera);
+    if (!entity || !(entity->component_mask & Component_CameraRig)) {
+        return InvalidLEEntityHandle();
+    }
+
+    return g_camera_system.active_camera;
+}
+
+static int CameraRigNeedsInit(struct CameraRigComponent* rig) {
+    if (!rig) return 0;
+    if (rig->activeModules == 0) return 0;
+
+    for (int i = 0; i < Module_Count; i++) {
+        if (!(rig->activeModules & CAMERA_MODULE_BIT(i))) continue;
+        if (!rig->moduleData[i]) return 1;
+    }
+    return 0;
+}
+
+static void SyncRigFromTransform(struct CameraRigComponent* rig, struct TransformComponent* transform) {
+    if (!rig || !transform) return;
+
+    memcpy(rig->targetPosition, transform->position, sizeof(rig->targetPosition));
+    memcpy(rig->actualPosition, transform->position, sizeof(rig->actualPosition));
+    memcpy(rig->targetRotation, transform->rotation, sizeof(rig->targetRotation));
+    memcpy(rig->actualRotation, transform->rotation, sizeof(rig->actualRotation));
+    memset(rig->velocity, 0, sizeof(rig->velocity));
+    memset(rig->angularVelocity, 0, sizeof(rig->angularVelocity));
+}
+
+static void UpdateCameraRigPipeline(struct CameraRigComponent* rig, struct TransformComponent* transform,
+                                    struct HierarchyComponent* hier, struct LEEntityHandle handle, float dt) {
+    if (!rig || !transform) return;
+
+    if (rig->activeModules == 0) {
+        SyncRigFromTransform(rig, transform);
+        return;
+    }
+
+    if (CameraRigNeedsInit(rig)) {
+        SyncRigFromTransform(rig, transform);
+        InitCameraRigModules(rig);
+    }
+
+    ExecuteModulePipeline(rig, g_camera_system.level, dt);
+
+    memcpy(transform->position, rig->actualPosition, sizeof(transform->position));
+    memcpy(transform->rotation, rig->actualRotation, sizeof(transform->rotation));
+
+    if (hier) {
+        hier->dirty = 1;
+    }
+    UpdateWorldTransform(g_camera_system.level, handle);
+}
+
 void RegisterCameraSystem(struct GameManager* gm) {
     RegisterSystem(gm, "CameraSystem", 40, 
                    CameraSystemInit, CameraSystemUpdate, CameraSystemCleanup);
@@ -170,7 +285,6 @@ void CameraSystemInit(struct GameManager* gm) {
 
 void CameraSystemUpdate(struct GameManager* gm, float dt) {
     (void)gm;
-    (void)dt;
     
     float* position;
     float fov;
@@ -191,8 +305,18 @@ void CameraSystemUpdate(struct GameManager* gm, float dt) {
         // Use level camera (active camera entity)
         struct TransformComponent* transform = NULL;
         struct CameraComponent* camera = NULL;
+        struct CameraRigComponent* rig = NULL;
         struct HierarchyComponent* hier = NULL;
-        if (GetActiveLevelCameraComponents(&transform, &camera, &hier) && transform && camera) {
+        int have_level_camera = 0;
+
+        if (GetActiveLevelCameraRigComponents(&transform, &camera, &rig, &hier) && rig && rig->header.enabled) {
+            UpdateCameraRigPipeline(rig, transform, hier, g_camera_system.active_camera, dt);
+            have_level_camera = 1;
+        } else if (GetActiveLevelCameraComponents(&transform, &camera, &hier)) {
+            have_level_camera = 1;
+        }
+
+        if (have_level_camera && transform && camera) {
             if (hier && !hier->dirty) {
                 memcpy(level_camera_position, hier->world_position, sizeof(level_camera_position));
                 memcpy(level_camera_rotation, hier->world_rotation, sizeof(level_camera_rotation));
@@ -299,6 +423,19 @@ void UseEditorCamera(int use_editor) {
 
 void ToggleEditorCamera(void) {
     UseEditorCamera(!g_camera_system.use_editor_camera);
+}
+
+int SetLevelCameraInput(float moveX, float moveY, float moveZ,
+                        float lookX, float lookY, float zoom,
+                        int fastMove) {
+    struct TransformComponent* transform = NULL;
+    struct CameraComponent* camera = NULL;
+    struct CameraRigComponent* rig = NULL;
+    if (!GetActiveLevelCameraRigComponents(&transform, &camera, &rig, NULL)) return 0;
+    if (!rig || !rig->header.enabled) return 0;
+
+    InputProcessingModuleSetKeyboardInput(rig, moveX, moveY, moveZ, lookX, lookY, zoom, fastMove);
+    return 1;
 }
 
 void MoveEditorCamera(int forward, int backward, int left, int right, int up, int down, float dt) {

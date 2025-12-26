@@ -24,8 +24,9 @@ enum ComponentType {
     Component_Transition = (1 << 8),
     Component_Light = (1 << 9),
     Component_Hierarchy = (1 << 10),
+    Component_CameraRig = (1 << 11),
 
-    Component_Count = 11
+    Component_Count = 12
 };
 
 // Component category for editor grouping
@@ -101,6 +102,17 @@ enum CameraMode {
     CameraMode_Fixed
 };
 
+enum CameraModuleType {
+    Module_SmoothMovement = 0,
+    Module_SpringDamper,
+    Module_CollisionAvoidance,
+    Module_OrbitalMovement,
+    Module_FollowTarget,
+    Module_InputProcessing,
+    Module_Constraints,
+    Module_Count
+};
+
 // Camera component
 struct CameraComponent {
     struct ComponentHeader header;
@@ -109,9 +121,11 @@ struct CameraComponent {
     float near_plane;
     float far_plane;
     int is_active;         // Only one camera active at a time
+    float viewOffset[3];
+    float lookAtOffset[3];
     
-    // Mode-specific data
-    union {
+    // Legacy mode-specific data (deprecated; will move to modules)
+    struct {
         struct {
             float movement_speed;
             float mouse_sensitivity;
@@ -131,6 +145,20 @@ struct CameraComponent {
             float look_at[3];
         } fixed;
     } mode_data;
+};
+
+// Camera rig component
+struct CameraRigComponent {
+    struct ComponentHeader header;
+    unsigned int activeModules;
+    float targetPosition[3];
+    float targetRotation[3];
+    float actualPosition[3];
+    float actualRotation[3];
+    float velocity[3];
+    float angularVelocity[3];
+    void* moduleData[Module_Count];
+    int updatePriority;
 };
 
 // Script instance - represents a single script attachment
@@ -217,6 +245,7 @@ struct ComponentArrays {
     struct ColliderComponent colliders[MAX_ENTITIES];
     struct LightComponent lights[MAX_ENTITIES];
     struct CameraComponent cameras[MAX_SCENE_ENTITIES];
+    struct CameraRigComponent cameraRigs[MAX_SCENE_ENTITIES];
     struct GravityComponent gravity;         // Singleton
     struct BackgroundComponent background;   // Singleton
     struct SpawnPointComponent spawn_points[MAX_SCENE_ENTITIES];
@@ -229,6 +258,7 @@ struct ComponentArrays {
     int collider_count;
     int light_count;
     int camera_count;
+    int cameraRigCount;
     int spawn_point_count;
     int transition_count;
     int hierarchy_count;
@@ -244,6 +274,7 @@ void InitRenderComponent(struct LERenderComponent* comp);
 void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
+void InitCameraRigComponent(struct CameraRigComponent* comp);
 void InitLightComponent(struct LightComponent* comp);
 void InitHierarchyComponent(struct HierarchyComponent* comp);
 
@@ -260,6 +291,7 @@ int AllocateScript(struct ComponentArrays* arrays);
 int AllocateCollider(struct ComponentArrays* arrays);
 int AllocateLight(struct ComponentArrays* arrays);
 int AllocateCamera(struct ComponentArrays* arrays);
+int AllocateCameraRig(struct ComponentArrays* arrays);
 int AllocateSpawnPoint(struct ComponentArrays* arrays);
 int AllocateTransition(struct ComponentArrays* arrays);
 int AllocateHierarchy(struct ComponentArrays* arrays);

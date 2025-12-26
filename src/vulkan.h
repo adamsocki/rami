@@ -66,6 +66,19 @@ struct CubemapTexture {
     uint32_t mip_levels;
 };
 
+struct RenderTarget {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    VkImage depth_image;
+    VkDeviceMemory depth_memory;
+    VkImageView depth_view;
+    VkFramebuffer framebuffer;
+    VkDescriptorSet descriptor_set;
+    uint32_t width;
+    uint32_t height;
+};
+
 // PBR Material structure
 struct PBRMaterial {
     int32_t base_color_texture_index;         // index into textures array, -1 if none
@@ -167,6 +180,9 @@ struct VulkanContext {
     VkDeviceMemory depth_image_memory;
     VkImageView depth_image_view;
 
+    VkRenderPass preview_render_pass;
+    VkSampler preview_sampler;
+
     int enable_validation_layers;
     const char** validation_layers;
     uint32_t validation_layer_count;
@@ -174,11 +190,21 @@ struct VulkanContext {
     uint32_t device_extension_count;
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Core Vulkan functions
 int InitVulkan(GLFWwindow* window, int width, int height);
 void CleanupVulkan();
 void DrawFrame();
 void RecreateSwapchain();
+
+// Render target utilities (offscreen rendering)
+int CreateRenderTarget(struct RenderTarget* target, uint32_t width, uint32_t height);
+void DestroyRenderTarget(struct RenderTarget* target);
+int RenderSceneToTarget(const float* view_matrix, const float* projection_matrix,
+                        const float* camera_pos, struct RenderTarget* target);
 
 // Buffer utilities
 void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer* buffer, VkDeviceMemory* buffer_memory);
@@ -217,5 +243,9 @@ void AddInstance(const mat4 model, const float* color, int32_t material_id);
 void EndInstanceBatch(void);
 uint32_t GetInstanceCount(void);
 struct InstanceData* GetInstanceData(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

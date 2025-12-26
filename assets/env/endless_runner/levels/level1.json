@@ -12,7 +12,7 @@
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[-2.2496316432952881, 0, 2.0832536220550537]
+					"position":	[-1.7161761522293091, 0, 31.881313323974609]
 				},
 				"script":	{
 					"scripts":	[{
@@ -27,7 +27,7 @@
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[13.590000152587891, 0.899999976158142, -0.59799998998641968]
+					"position":	[14.12346076965332, 0.899999976158142, 29.200063705444336]
 				},
 				"render":	{
 				},
@@ -37,7 +37,7 @@
 							"params":	[5, 10, 20]
 						}, {
 							"name":	"FollowTargetScript",
-							"params":	[0, 0, 2, 1]
+							"params":	[0, 2, 1, 0]
 						}]
 				}
 			}
@@ -58,12 +58,12 @@
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[0, 0, -0.300000011920929]
+					"position":	[0, 0, 0.800000011920929]
 				},
 				"script":	{
 					"scripts":	[{
 							"name":	"FollowTargetScript",
-							"params":	[0, 1, 0, 0]
+							"params":	[0, 0, 0, 0]
 						}]
 				}
 			}
@@ -86,26 +86,61 @@
 				}
 			}
 		}, {
-			"name":	"Empty_copy",
-			"role":	"prop",
-			"components":	{
-				"transform":	{
-					"position":	[1, 0, 0]
-				}
-			}
-		}, {
 			"name":	"Camera",
 			"role":	"scene",
-			"parent":	"Player",
 			"components":	{
 				"transform":	{
-					"position":	[0, 0, 0],
-					"rotation":	[0, -1.5707950592041016, 0]
+					"position":	[4.4619998931884766, 5.9260001182556152, 5.0879998207092285],
+					"rotation":	[-0.2495797723531723, -2.0995612144470215, 0]
 				},
 				"camera":	{
 					"type":	"free",
 					"fov":	60,
 					"is_active":	true
+				},
+				"camera_rig":	{
+					"version":	1,
+					"active_modules":	37,
+					"modules":	[{
+							"type":	0,
+							"name":	"Smooth Movement",
+							"params":	{
+								"Acceleration":	25,
+								"Deceleration":	30,
+								"MaxSpeed":	12,
+								"Damping":	0.15000000596046448,
+								"SmoothingFactor":	6
+							}
+						}, {
+							"type":	2,
+							"name":	"Collision Avoidance",
+							"params":	{
+								"AvoidanceDistance":	0.25,
+								"RaycastLength":	8,
+								"CameraRadius":	0.5,
+								"MaxPushSpeed":	0,
+								"DebugDraw":	0
+							}
+						}, {
+							"type":	5,
+							"name":	"Input Processing",
+							"params":	{
+								"MoveSensitivity":	8,
+								"RotationSensitivity":	0.0020000000949949026,
+								"ZoomSensitivity":	2,
+								"FastMoveMultiplier":	3,
+								"InvertLookX":	0,
+								"InvertLookY":	0,
+								"InvertMoveX":	0,
+								"InvertMoveY":	0,
+								"InvertMoveZ":	0,
+								"UseLocalSpace":	1,
+								"PitchMin":	-1.5,
+								"PitchMax":	1.5,
+								"ActiveSource":	0,
+								"FastMove":	0
+							}
+						}]
 				}
 			}
 		}]

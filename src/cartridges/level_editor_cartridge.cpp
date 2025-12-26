@@ -16,6 +16,7 @@
 #include "../scripts/builtin_scripts.h"
 #include "../core/model_cache.h"
 #include "../editor/editor_state.h"
+#include "../editor/camera_preview_manager.h"
 #include "../editor/editor_ui.h"
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
@@ -242,6 +243,7 @@ void LevelEditorCartridgeInit(void) {
     InitEditorState();
     g_editor_state.level = &state->levelData;
     g_editor_state.project = &state->projectData;
+    LoadCameraPreviewLayout();
 
     // Initialize entity picker
     InitEntityPicker();
@@ -457,23 +459,45 @@ void LevelEditorCartridgeInput(void) {
             ToggleEditorCamera();
         }
 
-        // Right mouse button for camera rotation
+        int fast_move = InputManager_GetActionState(&state->inputManager, "FastMove");
+        float look_x = 0.0f;
+        float look_y = 0.0f;
+        int allow_move = (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move);
+
         if (rami->mouseButtonRight) {
-            float look_x = InputManager_GetAxis(&state->inputManager, "LookX");
-            float look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
-            RotateEditorCamera(look_x, look_y);
+            look_x = InputManager_GetAxis(&state->inputManager, "LookX");
+            look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
         }
 
-        // WASD camera movement (only when right mouse is held or tool is not Move)
-        if (rami->mouseButtonRight || g_editor_state.current_tool != Tool_Move) {
-            int forward = InputManager_GetActionState(&state->inputManager, "MoveForward");
-            int backward = InputManager_GetActionState(&state->inputManager, "MoveBackward");
-            int left = InputManager_GetActionState(&state->inputManager, "MoveLeft");
-            int right = InputManager_GetActionState(&state->inputManager, "MoveRight");
-            int up = InputManager_GetActionState(&state->inputManager, "MoveUp");
-            int down = InputManager_GetActionState(&state->inputManager, "MoveDown");
+        int forward = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveForward") : 0;
+        int backward = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveBackward") : 0;
+        int left = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveLeft") : 0;
+        int right = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveRight") : 0;
+        int up = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveUp") : 0;
+        int down = allow_move ? InputManager_GetActionState(&state->inputManager, "MoveDown") : 0;
 
-            MoveEditorCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
+        if (g_camera_system.use_editor_camera) {
+            if (rami->mouseButtonRight) {
+                RotateEditorCamera(look_x, look_y);
+            }
+
+            if (allow_move) {
+                MoveEditorCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
+            }
+        } else {
+            float move_x = (float)(right - left);
+            float move_y = (float)(up - down);
+            float move_z = (float)(forward - backward);
+            int applied = SetLevelCameraInput(move_x, move_y, move_z, look_x, look_y, 0.0f, fast_move);
+
+            if (!applied) {
+                if (rami->mouseButtonRight) {
+                    RotateLevelCamera(look_x, look_y);
+                }
+                if (allow_move) {
+                    MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
+                }
+            }
         }
         
         // Transform selected entities with arrow keys
@@ -506,21 +530,31 @@ void LevelEditorCartridgeInput(void) {
         }
     } else {
         // Play mode input
-        // WASD level camera movement in play mode
+        int fast_move = InputManager_GetActionState(&state->inputManager, "FastMove");
         int forward = InputManager_GetActionState(&state->inputManager, "MoveForward");
         int backward = InputManager_GetActionState(&state->inputManager, "MoveBackward");
         int left = InputManager_GetActionState(&state->inputManager, "MoveLeft");
         int right = InputManager_GetActionState(&state->inputManager, "MoveRight");
         int up = InputManager_GetActionState(&state->inputManager, "MoveUp");
         int down = InputManager_GetActionState(&state->inputManager, "MoveDown");
+        float look_x = 0.0f;
+        float look_y = 0.0f;
 
-        MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
-
-        // Mouse look in play mode
         if (rami->mouseButtonLeft || rami->mouseButtonRight) {
-            float look_x = InputManager_GetAxis(&state->inputManager, "LookX");
-            float look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
-            RotateLevelCamera(look_x, look_y);
+            look_x = InputManager_GetAxis(&state->inputManager, "LookX");
+            look_y = -InputManager_GetAxis(&state->inputManager, "LookY");
+        }
+
+        float move_x = (float)(right - left);
+        float move_y = (float)(up - down);
+        float move_z = (float)(forward - backward);
+        int applied = SetLevelCameraInput(move_x, move_y, move_z, look_x, look_y, 0.0f, fast_move);
+
+        if (!applied) {
+            MoveLevelCamera(forward, backward, left, right, up, down, (float)rami->deltaTime);
+            if (rami->mouseButtonLeft || rami->mouseButtonRight) {
+                RotateLevelCamera(look_x, look_y);
+            }
         }
     }
 }

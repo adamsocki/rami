@@ -46,6 +46,17 @@ set(SYSTEM_SOURCES
     src/systems/transition_system.cpp
 )
 
+# Camera module sources
+set(CAMERA_MODULE_SOURCES
+    src/camera/camera_modules.c
+    src/camera/module_serialization.cpp
+    src/camera/modules/smooth_movement.cpp
+    src/camera/modules/input_processing.cpp
+    src/camera/modules/spring_damper.cpp
+    src/camera/modules/collision_avoidance.cpp
+    src/camera/modules/constraints.cpp
+)
+
 # Script sources (Core - Registry & Loader)
 set(SCRIPT_CORE_SOURCES
     src/scripts/script_registry.cpp
@@ -69,6 +80,9 @@ set(SCRIPT_GAME_SOURCES
 set(EDITOR_SOURCES
     src/editor/editor_state.cpp
     src/editor/editor_ui.cpp
+    src/editor/camera_preview_manager.c
+    src/editor/camera_preview_ui.cpp
+    src/editor/camera_rig_editor.cpp
     src/editor/asset_browser.cpp
     src/editor/undo_redo.cpp
     src/editor/debug_render.cpp
@@ -114,6 +128,7 @@ set(GAME_LIBRARY_SOURCES
 set(ENGINE_LIBRARY_SOURCES
     ${CORE_SOURCES}
     ${SYSTEM_SOURCES}
+    ${CAMERA_MODULE_SOURCES}
     ${LEVEL_SOURCES}
     ${PROJECT_SOURCES}
     ${SCRIPT_CORE_SOURCES}
@@ -235,6 +250,24 @@ elseif(WIN32)
     target_link_libraries(rami_engine PRIVATE glfw Vulkan::Vulkan)
     target_link_libraries(rami_game PRIVATE rami_engine glfw)
 endif()
+
+# Test runner
+add_executable(rami_tests
+    tests/test_runner.cpp
+    tests/camera/camera_module_tests.cpp
+)
+
+target_include_directories(rami_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/external
+    ${CMAKE_SOURCE_DIR}/external/imgui
+    ${CMAKE_SOURCE_DIR}/external/imgui/backends
+    ${CMAKE_SOURCE_DIR}/external/cjson
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/tests
+)
+
+target_link_libraries(rami_tests PRIVATE rami_engine)
+target_compile_definitions(rami_tests PRIVATE DEBUG_TEST)
 
 # Debug flags - apply to all targets
 if(DEBUG_TEST)

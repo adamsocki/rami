@@ -1,0 +1,13 @@
+{
+	"version":	1,
+	"previews":	[{
+			"preview_id":	2,
+			"resolution_scale":	0.75,
+			"update_every_frame":	1,
+			"show_overlays":	1,
+			"show_safe_frames":	0,
+			"show_fov_guides":	1,
+			"show_stats":	1,
+			"camera_id":	1
+		}]
+}
