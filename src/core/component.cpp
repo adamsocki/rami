@@ -33,8 +33,13 @@ void InitComponentArrays(struct ComponentArrays* arrays) {
 void ClearComponentArrays(struct ComponentArrays* arrays) {
     if (!arrays) return;
 
+    for (int i = 0; i < arrays->instanced_mesh_count; i++) {
+        FreeInstancedMeshInstances(&arrays->instanced_meshes[i]);
+    }
+
     arrays->transform_count = 0;
     arrays->render_count = 0;
+    arrays->instanced_mesh_count = 0;
     arrays->script_count = 0;
     arrays->collider_count = 0;
     arrays->light_count = 0;
@@ -85,6 +90,77 @@ void InitRenderComponent(struct LERenderComponent* comp) {
     comp->visible = 1;
     comp->cast_shadows = 1;
     comp->receive_shadows = 1;
+}
+
+void InitInstancedMeshComponent(struct InstancedMeshComponent* comp) {
+    if (!comp) return;
+
+    memset(comp, 0, sizeof(struct InstancedMeshComponent));
+    comp->header.type = Component_InstancedMesh;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+
+    comp->mesh_index = -1;
+    comp->material_index = -1;
+    comp->base_color[0] = 1.0f;
+    comp->base_color[1] = 1.0f;
+    comp->base_color[2] = 1.0f;
+    comp->base_color[3] = 1.0f;
+
+    comp->transforms = NULL;
+    comp->transform_count = 0;
+    comp->transform_capacity = 0;
+
+    comp->visible = 1;
+    comp->cast_shadows = 1;
+    comp->receive_shadows = 1;
+}
+
+struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp) {
+    if (!comp) return NULL;
+
+    if (comp->transform_count >= comp->transform_capacity) {
+        int new_capacity = comp->transform_capacity == 0 ? 16 : comp->transform_capacity * 2;
+        struct InstanceTransform* new_transforms = (struct InstanceTransform*)realloc(
+            comp->transforms, new_capacity * sizeof(struct InstanceTransform)
+        );
+        if (!new_transforms) {
+            LOG_ERROR("Failed to allocate instanced mesh transforms\n");
+            return NULL;
+        }
+        comp->transforms = new_transforms;
+        comp->transform_capacity = new_capacity;
+    }
+
+    struct InstanceTransform* transform = &comp->transforms[comp->transform_count];
+    memset(transform, 0, sizeof(struct InstanceTransform));
+    transform->scale[0] = 1.0f;
+    transform->scale[1] = 1.0f;
+    transform->scale[2] = 1.0f;
+    comp->transform_count++;
+    return transform;
+}
+
+void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index) {
+    if (!comp || index < 0 || index >= comp->transform_count) return;
+    if (!comp->transforms) return;
+
+    int move_count = comp->transform_count - index - 1;
+    if (move_count > 0) {
+        memmove(&comp->transforms[index], &comp->transforms[index + 1],
+                (size_t)move_count * sizeof(struct InstanceTransform));
+    }
+    comp->transform_count--;
+}
+
+void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp) {
+    if (!comp) return;
+    if (comp->transforms) {
+        free(comp->transforms);
+        comp->transforms = NULL;
+    }
+    comp->transform_count = 0;
+    comp->transform_capacity = 0;
 }
 
 void InitScriptComponent(struct ScriptComponent* comp) {
@@ -312,6 +388,15 @@ int AllocateRender(struct ComponentArrays* arrays) {
     int index = arrays->render_count;
     InitRenderComponent(&arrays->renders[index]);
     arrays->render_count++;
+    return index;
+}
+
+int AllocateInstancedMesh(struct ComponentArrays* arrays) {
+    if (!arrays || arrays->instanced_mesh_count >= MAX_ENTITIES) return -1;
+
+    int index = arrays->instanced_mesh_count;
+    InitInstancedMeshComponent(&arrays->instanced_meshes[index]);
+    arrays->instanced_mesh_count++;
     return index;
 }
 

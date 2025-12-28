@@ -1,159 +1,58 @@
 {
-	"name":	"Level 1",
-	"id":	"level1",
+	"name":	"Instancing Test",
+	"id":	"test_instancing",
 	"version":	1,
 	"mode":	"3D",
 	"background":	{
-		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224],
-		"skybox":	"/Users/adamsocki/dev/cpp/rami/assets/skyboxes/synthwave",
-		"use_skybox":	true
+		"color":	[0.10000000149011612, 0.10000000149011612, 0.20000000298023224]
 	},
 	"entities":	[{
-			"name":	"GameManager",
-			"tag":	"Manager",
-			"role":	"prop",
-			"components":	{
-				"transform":	{
-					"position":	[-4.789586067199707, 0, 33.473106384277344]
-				},
-				"script":	{
-					"scripts":	[{
-							"name":	"PlayerController",
-							"params":	[5, 10, 20]
-						}]
-				}
-			}
-		}, {
-			"name":	"Player",
-			"tag":	"Player",
-			"role":	"prop",
-			"components":	{
-				"transform":	{
-					"position":	[11.050051689147949, 0.899999976158142, 30.7918586730957]
-				},
-				"render":	{
-				},
-				"script":	{
-					"scripts":	[{
-							"name":	"PlayerController",
-							"params":	[5, 10, 20]
-						}, {
-							"name":	"FollowTargetScript",
-							"params":	[0, 1, 0, 0]
-						}]
-				}
-			}
-		}, {
-			"name":	"Enemy",
-			"role":	"prop",
-			"parent":	"Empty",
-			"components":	{
-				"transform":	{
-					"position":	[-13.699999809265137, 2.7999999523162842, -23.5]
-				},
-				"render":	{
-					"model":	"models/DamagedHelmet.glb"
-				}
-			}
-		}, {
-			"name":	"Empty",
-			"role":	"prop",
-			"components":	{
-				"transform":	{
-					"position":	[0, 0, 0.800000011920929]
-				},
-				"script":	{
-					"scripts":	[{
-							"name":	"FollowTargetScript",
-							"params":	[0, 0, 0, 0]
-						}]
-				}
-			}
-		}, {
-			"name":	"Character",
-			"role":	"character",
-			"components":	{
-				"transform":	{
-					"position":	[0, 0, -5.8000001907348633]
-				},
-				"render":	{
-					"model":	"models/DamagedHelmet.glb"
-				},
-				"collider":	{
-					"type":	"capsule",
-					"radius":	0.5,
-					"height":	2
-				},
-				"script":	{
-				}
-			}
-		}, {
-			"name":	"Camera",
+			"name":	"MainCamera",
 			"role":	"scene",
 			"components":	{
 				"transform":	{
-					"position":	[1.5677371025085449, 0.43403708934783936, 9.9013023376464844],
-					"rotation":	[-0.17259334027767181, -1.55773663520813, 0]
+					"position":	[0, 5, 10],
+					"rotation":	[0, -1.5707950592041016, 0]
 				},
 				"camera":	{
 					"type":	"free",
 					"fov":	60,
 					"is_active":	true
+				}
+			}
+		}, {
+			"name":	"InstancedDucks",
+			"role":	"prop",
+			"components":	{
+				"transform":	{
+					"position":	[0, 0, 0]
 				},
-				"camera_rig":	{
-					"version":	1,
-					"active_modules":	37,
-					"modules":	[{
-							"type":	0,
-							"name":	"Smooth Movement",
-							"params":	{
-								"Acceleration":	25,
-								"Deceleration":	30,
-								"MaxSpeed":	12,
-								"Damping":	0.15000000596046448,
-								"SmoothingFactor":	6
-							}
+				"instanced_mesh":	{
+					"model":	"models/Duck.glb",
+					"instances":	[{
+							"position":	[0, 0, 0]
 						}, {
-							"type":	2,
-							"name":	"Collision Avoidance",
-							"params":	{
-								"AvoidanceDistance":	0.25,
-								"RaycastLength":	8,
-								"CameraRadius":	0.5,
-								"MaxPushSpeed":	0,
-								"DebugDraw":	0
-							}
+							"position":	[2, 0, 0],
+							"scale":	[1.2000000476837158, 1.2000000476837158, 1.2000000476837158]
 						}, {
-							"type":	5,
-							"name":	"Input Processing",
-							"params":	{
-								"MoveSensitivity":	8,
-								"RotationSensitivity":	0.0020000000949949026,
-								"ZoomSensitivity":	2,
-								"FastMoveMultiplier":	3,
-								"InvertLookX":	0,
-								"InvertLookY":	0,
-								"InvertMoveX":	0,
-								"InvertMoveY":	0,
-								"InvertMoveZ":	0,
-								"UseLocalSpace":	1,
-								"PitchMin":	-1.5,
-								"PitchMax":	1.5,
-								"ActiveSource":	0,
-								"FastMove":	0
-							}
+							"position":	[-3.0999999046325684, 0, 0],
+							"rotation":	[0, 4.25860357284546, 0]
 						}]
 				}
 			}
 		}, {
-			"name":	"Prop",
+			"name":	"Light",
 			"role":	"prop",
 			"components":	{
 				"transform":	{
-					"position":	[0, 0, -15.800000190734863]
+					"position":	[0, 3, 3]
 				},
-				"render":	{
-					"model":	"models/realistic_building.glb"
+				"light":	{
+					"type":	"point",
+					"color":	[1, 1, 1],
+					"intensity":	3,
+					"range":	10,
+					"falloff":	8
 				}
 			}
 		}]

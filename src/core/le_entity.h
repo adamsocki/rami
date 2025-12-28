@@ -87,12 +87,14 @@ void SetLEEntityPersistent(struct LEEntityTable* table, struct LEEntityHandle ha
 // Component management
 int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays, 
                    struct LEEntityHandle handle, enum ComponentType type);
-void RemoveLEComponent(struct LEEntityTable* table, struct LEEntityHandle handle, enum ComponentType type);
+void RemoveLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
+                       struct LEEntityHandle handle, enum ComponentType type);
 int HasLEComponent(struct LEEntityTable* table, struct LEEntityHandle handle, enum ComponentType type);
 
 // Component access helpers (returns NULL if not attached)
 struct TransformComponent* GetLETransform(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
+struct InstancedMeshComponent* GetLEInstancedMesh(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);

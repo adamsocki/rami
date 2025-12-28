@@ -19,6 +19,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
         [11] = 1, // CameraRig
+        [12] = 0, // InstancedMesh
     },
     // Prop: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Prop] = {
@@ -34,6 +35,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
         [11] = 0, // CameraRig
+        [12] = 1, // InstancedMesh
     },
     // Character: Transform, Render, Script, Collider, Light, Hierarchy
     [Role_Character] = {
@@ -49,6 +51,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [9] = 1,  // Light
         [10] = 1, // Hierarchy
         [11] = 0, // CameraRig
+        [12] = 1, // InstancedMesh
     },
     // System: Transform, Collider (triggers), SpawnPoint, Transition, Hierarchy
     [Role_System] = {
@@ -64,6 +67,7 @@ static int g_component_compatibility[4][Component_Count] = {
         [9] = 0,  // Light
         [10] = 1, // Hierarchy
         [11] = 0, // CameraRig
+        [12] = 0, // InstancedMesh
     },
 };
 
@@ -82,6 +86,7 @@ static int GetComponentIndex(enum ComponentType type) {
         case Component_Light: return 9;
         case Component_Hierarchy: return 10;
         case Component_CameraRig: return 11;
+        case Component_InstancedMesh: return 12;
         default: return -1;
     }
 }
@@ -350,6 +355,16 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
         LOG_SYSTEM("Entity already has component type %d\n", type);
         return entity->component_indices[GetComponentIndex(type)];
     }
+
+    // Rendering components are mutually exclusive
+    if (type == Component_Render && (entity->component_mask & Component_InstancedMesh)) {
+        LOG_ERROR("Cannot add Render: Instanced Mesh already present\n");
+        return -1;
+    }
+    if (type == Component_InstancedMesh && (entity->component_mask & Component_Render)) {
+        LOG_ERROR("Cannot add Instanced Mesh: Render already present\n");
+        return -1;
+    }
     
     int index = -1;
     int comp_index = GetComponentIndex(type);
@@ -360,6 +375,9 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
             break;
         case Component_Render:
             index = AllocateRender(arrays);
+            break;
+        case Component_InstancedMesh:
+            index = AllocateInstancedMesh(arrays);
             break;
         case Component_Script:
             index = AllocateScript(arrays);
@@ -394,12 +412,25 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
     return index;
 }
 
-void RemoveLEComponent(struct LEEntityTable* table, struct LEEntityHandle handle, enum ComponentType type) {
+void RemoveLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
+                       struct LEEntityHandle handle, enum ComponentType type) {
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity) return;
     
     int comp_index = GetComponentIndex(type);
     if (comp_index >= 0) {
+        if (arrays) {
+            int index = entity->component_indices[comp_index];
+
+            if (type == Component_Script && index >= 0 && index < arrays->script_count) {
+                FreeScriptInstances(&arrays->scripts[index]);
+            }
+
+            if (type == Component_InstancedMesh && index >= 0 && index < arrays->instanced_mesh_count) {
+                FreeInstancedMeshInstances(&arrays->instanced_meshes[index]);
+            }
+        }
+
         entity->component_mask &= ~type;
         entity->component_indices[comp_index] = -1;
     }
@@ -427,6 +458,15 @@ struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct Compon
     int index = entity->component_indices[GetComponentIndex(Component_Render)];
     if (index < 0 || index >= arrays->render_count) return NULL;
     return &arrays->renders[index];
+}
+
+struct InstancedMeshComponent* GetLEInstancedMesh(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+
+    int index = entity->component_indices[GetComponentIndex(Component_InstancedMesh)];
+    if (index < 0 || index >= arrays->instanced_mesh_count) return NULL;
+    return &arrays->instanced_meshes[index];
 }
 
 struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {

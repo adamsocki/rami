@@ -22,7 +22,7 @@ struct GPULight {
 
 struct LightingUBOData {
     float ambient[4];     // rgb=color, a=intensity
-    float ibl_params[4];  // x=ibl_intensity, y=ibl_diffuse_scale, z=ibl_specular_scale, w=padding
+    float ibl_params[4];  // x=ibl_intensity, y=ibl_diffuse_scale, z=ibl_specular_scale, w=exposure
     int32_t light_info[4]; // x=light_count, yzw=padding
     struct GPULight lights[MAX_GPU_LIGHTS];
 };
@@ -39,6 +39,7 @@ struct LightSystemState {
     float ibl_intensity;
     float ibl_diffuse_scale;
     float ibl_specular_scale;
+    float exposure;
 };
 
 extern struct LightSystemState g_light_system;

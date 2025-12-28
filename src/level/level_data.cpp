@@ -74,6 +74,17 @@ struct LEEntityHandle CreateLevelEntity(struct LevelData* level, enum EntityRole
 
 void DestroyLevelEntity(struct LevelData* level, struct LEEntityHandle handle) {
     if (!level) return;
+
+    struct LEEntity* entity = GetLEEntity(&level->entity_table, handle);
+    if (!entity) return;
+
+    if (entity->component_mask & Component_Script) {
+        RemoveLEComponent(&level->entity_table, &level->components, handle, Component_Script);
+    }
+    if (entity->component_mask & Component_InstancedMesh) {
+        RemoveLEComponent(&level->entity_table, &level->components, handle, Component_InstancedMesh);
+    }
+
     DestroyLEEntity(&level->entity_table, handle);
     level->modified = 1;
 }

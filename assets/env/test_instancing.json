@@ -1,0 +1,59 @@
+{
+  "name": "Instancing Test",
+  "id": "test_instancing",
+  "version": 1,
+  "mode": "3D",
+  "background": {
+    "color": [0.1, 0.1, 0.2]
+  },
+  "entities": [
+    {
+      "name": "MainCamera",
+      "role": "scene",
+      "components": {
+        "transform": {
+          "position": [0, 5, 10],
+          "rotation": [0, -1.570795, 0]
+        },
+        "camera": {
+          "type": "free",
+          "fov": 60,
+          "is_active": true
+        }
+      }
+    },
+    {
+      "name": "InstancedDucks",
+      "role": "prop",
+      "components": {
+        "transform": {
+          "position": [0, 0, 0]
+        },
+        "instanced_mesh": {
+          "model": "models/Duck.glb",
+          "instances": [
+            { "position": [0, 0, 0] },
+            { "position": [2, 0, 0], "scale": [1.2, 1.2, 1.2] },
+            { "position": [-2, 0, 0], "rotation": [0, 1.570795, 0] }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Light",
+      "role": "prop",
+      "components": {
+        "transform": {
+          "position": [0, 3, 3]
+        },
+        "light": {
+          "type": "point",
+          "color": [1, 1, 1],
+          "intensity": 3.0,
+          "range": 10.0,
+          "falloff": 8.0
+        }
+      }
+    }
+  ]
+}

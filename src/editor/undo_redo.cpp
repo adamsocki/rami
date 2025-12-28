@@ -386,7 +386,8 @@ int Undo(void) {
             {
                 struct LEEntityHandle handle = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
                                                                      action->entity_ids[0]);
-                RemoveLEComponent(&g_undo_redo.level->entity_table, handle, action->after.component_type);
+                RemoveLEComponent(&g_undo_redo.level->entity_table, &g_undo_redo.level->components,
+                                  handle, action->after.component_type);
             }
             LOG_SYSTEM("Undo: Component add reverted\n");
             break;
@@ -513,7 +514,8 @@ int Redo(void) {
             {
                 struct LEEntityHandle handle = GetLEEntityHandleById(&g_undo_redo.level->entity_table,
                                                                      action->entity_ids[0]);
-                RemoveLEComponent(&g_undo_redo.level->entity_table, handle, action->before.component_type);
+                RemoveLEComponent(&g_undo_redo.level->entity_table, &g_undo_redo.level->components,
+                                  handle, action->before.component_type);
             }
             LOG_SYSTEM("Redo: Component remove restored\n");
             break;

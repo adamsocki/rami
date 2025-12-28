@@ -3332,6 +3332,84 @@ static void collect_le_entity_instance(struct LEEntity* entity, struct LEEntityH
     AddInstance(entity_model, render->color, render->mesh_index);
 }
 
+static void BuildInstanceTransformMatrix(mat4 out, const struct InstanceTransform* transform) {
+    if (!out || !transform) return;
+
+    Mat4Identity(out);
+    Mat4Translate(out, transform->position[0], transform->position[1], transform->position[2]);
+    Mat4RotateZ(out, transform->rotation[2]);
+    Mat4RotateY(out, transform->rotation[1]);
+    Mat4RotateX(out, transform->rotation[0]);
+    Mat4Scale(out, transform->scale[0], transform->scale[1], transform->scale[2]);
+}
+
+static void collect_le_instanced_mesh(struct LEEntity* entity, struct LEEntityHandle handle, void* user_data) {
+    struct LevelData* level = (struct LevelData*)user_data;
+    if (!level || !entity) return;
+    if (!entity->active) return;
+
+    struct TransformComponent* transform = GetLETransform(&level->entity_table, &level->components, handle);
+    struct InstancedMeshComponent* instanced = GetLEInstancedMesh(&level->entity_table, &level->components, handle);
+    if (!instanced) return;
+    if (!instanced->header.enabled || !instanced->visible) return;
+
+    mat4 entity_model;
+    struct HierarchyComponent* hier = GetLEHierarchy(&level->entity_table, &level->components, handle);
+    if (hier && !hier->dirty) {
+        memcpy(entity_model, hier->world_matrix, sizeof(mat4));
+    } else if (transform) {
+        Mat4Identity(entity_model);
+        Mat4Translate(entity_model, transform->position[0], transform->position[1], transform->position[2]);
+        Mat4RotateZ(entity_model, transform->rotation[2]);
+        Mat4RotateY(entity_model, transform->rotation[1]);
+        Mat4RotateX(entity_model, transform->rotation[0]);
+        Mat4Scale(entity_model, transform->scale[0], transform->scale[1], transform->scale[2]);
+    } else {
+        Mat4Identity(entity_model);
+    }
+
+    const struct ModelDrawItem* items = NULL;
+    uint32_t item_count = 0;
+    int use_items = 0;
+
+    const struct GLTFModel* gltf = NULL;
+    int use_gltf = 0;
+
+    if (instanced->model_path[0] != '\0') {
+        if (GetOrLoadModelDrawItems(instanced->model_path, &items, &item_count) && items && item_count > 0) {
+            use_items = 1;
+        } else if (GetOrLoadModel(instanced->model_path, &gltf) && gltf && gltf->mesh_count > 0) {
+            use_gltf = 1;
+        }
+    }
+
+    for (int i = 0; i < instanced->transform_count; i++) {
+        mat4 instance_local;
+        mat4 instance_world;
+        BuildInstanceTransformMatrix(instance_local, &instanced->transforms[i]);
+        Mat4Multiply(entity_model, instance_local, instance_world);
+
+        if (use_items) {
+            for (uint32_t j = 0; j < item_count; j++) {
+                mat4 combined;
+                Mat4Multiply(instance_world, items[j].node_transform, combined);
+                AddInstance(combined, instanced->base_color, items[j].mesh_index);
+            }
+            continue;
+        }
+
+        if (use_gltf) {
+            for (uint32_t j = 0; j < gltf->mesh_count; j++) {
+                int32_t mesh_index = gltf->mesh_indices[j];
+                AddInstance(instance_world, instanced->base_color, mesh_index);
+            }
+            continue;
+        }
+
+        AddInstance(instance_world, instanced->base_color, instanced->mesh_index);
+    }
+}
+
 struct PushConstantsData {
     mat4 view_proj;
     float camera_pos[4];
@@ -3357,6 +3435,8 @@ static void record_scene_draws(VkCommandBuffer command_buffer, const mat4 view_p
         UpdateAllDirtyTransforms(g_editor_state.level);
         IterateLEEntitiesWithComponent(&g_editor_state.level->entity_table, Component_Render,
                                        collect_le_entity_instance, g_editor_state.level);
+        IterateLEEntitiesWithComponent(&g_editor_state.level->entity_table, Component_InstancedMesh,
+                                       collect_le_instanced_mesh, g_editor_state.level);
     }
     EndInstanceBatch();
 

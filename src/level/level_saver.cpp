@@ -111,6 +111,53 @@ static cJSON* SerializeRender(struct LERenderComponent* comp) {
     return json;
 }
 
+static cJSON* SerializeInstancedMesh(struct InstancedMeshComponent* comp) {
+    if (!comp) return NULL;
+
+    cJSON* json = cJSON_CreateObject();
+
+    if (comp->model_path[0] != '\0') {
+        cJSON_AddStringToObject(json, "model", comp->model_path);
+    }
+
+    if (comp->base_color[0] != 1 || comp->base_color[1] != 1 || comp->base_color[2] != 1 || comp->base_color[3] != 1) {
+        cJSON_AddItemToObject(json, "color", CreateVec4(
+            comp->base_color[0], comp->base_color[1], comp->base_color[2], comp->base_color[3]
+        ));
+    }
+
+    if (!comp->visible) {
+        cJSON_AddBoolToObject(json, "visible", 0);
+    }
+    if (!comp->cast_shadows) {
+        cJSON_AddBoolToObject(json, "cast_shadows", 0);
+    }
+    if (!comp->receive_shadows) {
+        cJSON_AddBoolToObject(json, "receive_shadows", 0);
+    }
+
+    cJSON* instances = cJSON_CreateArray();
+    for (int i = 0; i < comp->transform_count; i++) {
+        struct InstanceTransform* t = &comp->transforms[i];
+        cJSON* inst = cJSON_CreateObject();
+
+        cJSON_AddItemToObject(inst, "position", CreateVec3(t->position[0], t->position[1], t->position[2]));
+
+        if (t->rotation[0] != 0 || t->rotation[1] != 0 || t->rotation[2] != 0) {
+            cJSON_AddItemToObject(inst, "rotation", CreateVec3(t->rotation[0], t->rotation[1], t->rotation[2]));
+        }
+
+        if (t->scale[0] != 1 || t->scale[1] != 1 || t->scale[2] != 1) {
+            cJSON_AddItemToObject(inst, "scale", CreateVec3(t->scale[0], t->scale[1], t->scale[2]));
+        }
+
+        cJSON_AddItemToArray(instances, inst);
+    }
+    cJSON_AddItemToObject(json, "instances", instances);
+
+    return json;
+}
+
 static cJSON* SerializeBackground(struct BackgroundComponent* comp) {
     if (!comp) return NULL;
 
@@ -314,6 +361,14 @@ static cJSON* SerializeEntity(struct LevelData* level, struct LEEntity* entity, 
         struct LERenderComponent* comp = GetLERender(&level->entity_table, &level->components, handle);
         if (comp) {
             cJSON_AddItemToObject(components, "render", SerializeRender(comp));
+        }
+    }
+
+    // Instanced mesh
+    if (entity->component_mask & Component_InstancedMesh) {
+        struct InstancedMeshComponent* comp = GetLEInstancedMesh(&level->entity_table, &level->components, handle);
+        if (comp) {
+            cJSON_AddItemToObject(components, "instanced_mesh", SerializeInstancedMesh(comp));
         }
     }
     

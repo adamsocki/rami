@@ -569,7 +569,7 @@ void EditorRemoveComponent(struct LEEntityHandle handle, enum ComponentType type
     if (!g_editor_state.level) return;
     
     RecordRemoveComponent(handle, type);
-    RemoveLEComponent(&g_editor_state.level->entity_table, handle, type);
+    RemoveLEComponent(&g_editor_state.level->entity_table, &g_editor_state.level->components, handle, type);
     MarkLevelDirty();
 }
 

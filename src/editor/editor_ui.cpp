@@ -45,6 +45,7 @@ static int FileExists(const char* path) {
 static int HasLoadedProject(const struct ProjectData* project);
 static int BuildProjectChildPath(const struct ProjectData* project, const char* relative_path,
                                  char* out_path, size_t out_size);
+static void RefreshAssetsForProject(const struct ProjectData* project);
 
 static void BuildRotationMatrixZYX(const float* rotation, mat4 out) {
     if (!rotation) return;
@@ -300,6 +301,157 @@ static bool RenderComponentHeader(const char* label, int* enabled, enum Componen
     
     ImGui::PopID();
     return open;
+}
+
+static void RenderInstancedMeshComponent(struct InstancedMeshComponent* comp) {
+    if (!comp) return;
+
+    ImGui::PushID("InstancedMesh");
+
+    bool changed = false;
+
+    ImGui::Text("Model:");
+
+    int model_count = GetAssetCountByType(AssetType_Model);
+    if (model_count == 0) {
+        ImGui::TextDisabled("No model assets found.");
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh Models")) {
+            if (g_editor_state.project && HasLoadedProject(g_editor_state.project)) {
+                RefreshAssetsForProject(g_editor_state.project);
+            } else {
+                RefreshAssets();
+            }
+            model_count = GetAssetCountByType(AssetType_Model);
+        }
+    }
+
+    int current_model = -1;
+    const char* current_model_name = "(None)";
+    if (comp->model_path[0] != '\0') {
+        struct AssetEntry* found = FindAssetByPath(comp->model_path);
+        if (found) {
+            current_model_name = found->name;
+            for (int i = 0; i < g_asset_browser.asset_count; i++) {
+                if (&g_asset_browser.assets[i] == found) {
+                    current_model = i;
+                    break;
+                }
+            }
+        } else {
+            current_model_name = comp->model_path;
+        }
+    }
+
+    ImGui::SetNextItemWidth(-60);
+    if (ImGui::BeginCombo("##ModelCombo", current_model_name)) {
+        if (ImGui::Selectable("(None)", current_model == -1)) {
+            comp->model_path[0] = '\0';
+            changed = true;
+        }
+
+        for (int i = 0; i < g_asset_browser.asset_count; i++) {
+            struct AssetEntry* asset = &g_asset_browser.assets[i];
+            if (asset->type != AssetType_Model) continue;
+
+            bool is_selected = (current_model == i);
+            if (ImGui::Selectable(asset->name, is_selected)) {
+                strncpy(comp->model_path, asset->path, sizeof(comp->model_path) - 1);
+                comp->model_path[sizeof(comp->model_path) - 1] = '\0';
+                changed = true;
+            }
+
+            if (is_selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button("Browse")) {
+        g_asset_browser.filter_type = AssetType_Model;
+        g_asset_browser.show_browser = 1;
+        g_editor_state.show_asset_browser = 1;
+    }
+
+    if (ImGui::TreeNode("Manual Path")) {
+        char model_buf[256];
+        strncpy(model_buf, comp->model_path, sizeof(model_buf));
+        if (ImGui::InputText("##ManualModel", model_buf, sizeof(model_buf))) {
+            strncpy(comp->model_path, model_buf, sizeof(comp->model_path) - 1);
+            comp->model_path[sizeof(comp->model_path) - 1] = '\0';
+            changed = true;
+        }
+        ImGui::TreePop();
+    }
+
+    ImGui::Separator();
+
+    changed |= ImGui::ColorEdit4("Base Color", comp->base_color);
+    changed |= ImGui::Checkbox("Visible", (bool*)&comp->visible);
+    changed |= ImGui::Checkbox("Cast Shadows", (bool*)&comp->cast_shadows);
+    changed |= ImGui::Checkbox("Receive Shadows", (bool*)&comp->receive_shadows);
+
+    ImGui::Separator();
+    ImGui::Text("Instances: %d", comp->transform_count);
+
+    if (ImGui::Button("Add Instance")) {
+        if (AddInstanceTransform(comp)) {
+            changed = true;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear All")) {
+        FreeInstancedMeshInstances(comp);
+        changed = true;
+    }
+
+    int remove_index = -1;
+    ImGui::BeginChild("InstanceList", ImVec2(0, 200), true);
+    for (int i = 0; i < comp->transform_count; i++) {
+        ImGui::PushID(i);
+
+        char label[32];
+        snprintf(label, sizeof(label), "Instance %d", i);
+        if (ImGui::CollapsingHeader(label)) {
+            changed |= ImGui::DragFloat3("Position", comp->transforms[i].position, 0.1f);
+
+            const float RAD_TO_DEG = 57.2957795f;
+            const float DEG_TO_RAD = 0.0174532925f;
+            float rot_deg[3] = {
+                comp->transforms[i].rotation[0] * RAD_TO_DEG,
+                comp->transforms[i].rotation[1] * RAD_TO_DEG,
+                comp->transforms[i].rotation[2] * RAD_TO_DEG
+            };
+
+            if (ImGui::DragFloat3("Rotation (deg)", rot_deg, 1.0f)) {
+                comp->transforms[i].rotation[0] = rot_deg[0] * DEG_TO_RAD;
+                comp->transforms[i].rotation[1] = rot_deg[1] * DEG_TO_RAD;
+                comp->transforms[i].rotation[2] = rot_deg[2] * DEG_TO_RAD;
+                changed = true;
+            }
+
+            changed |= ImGui::DragFloat3("Scale", comp->transforms[i].scale, 0.01f, 0.01f, 100.0f);
+
+            if (ImGui::Button("Remove")) {
+                remove_index = i;
+            }
+        }
+
+        ImGui::PopID();
+        if (remove_index >= 0) break;
+    }
+    ImGui::EndChild();
+
+    if (remove_index >= 0) {
+        RemoveInstanceTransform(comp, remove_index);
+        changed = true;
+    }
+
+    if (changed) MarkLevelDirty();
+
+    ImGui::PopID();
 }
 
 // Helper to convert int* to bool* for ImGui
@@ -695,25 +847,37 @@ void RenderEditorMenuBar(void) {
         
         if (ImGui::BeginMenu("Create")) {
             if (ImGui::MenuItem("Empty Entity")) {
-                EditorCreateEntity(Role_Prop, "Empty");
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "Empty_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreateEntity(Role_Prop, name);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Prop")) {
                 const char* model_path = get_default_new_entity_model_path();
-                EditorCreatePropEntity("Prop", model_path, 0, 0, 0);
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "Prop_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreatePropEntity(name, model_path, 0, 0, 0);
             }
             if (ImGui::MenuItem("Character")) {
                 const char* model_path = get_default_new_entity_model_path();
-                EditorCreateCharacterEntity("Character", model_path, 0, 0, 0);
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "Character_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreateCharacterEntity(name, model_path, 0, 0, 0);
             }
             if (ImGui::MenuItem("Camera")) {
-                EditorCreateCameraEntity("Camera", CameraMode_Free, 0, 0, 0);
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "Camera_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreateCameraEntity(name, CameraMode_Free, 0, 0, 0);
             }
             if (ImGui::MenuItem("Spawn Point")) {
-                EditorCreateSpawnPointEntity("SpawnPoint", "", 0, 0, 0);
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "SpawnPoint_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreateSpawnPointEntity(name, "", 0, 0, 0);
             }
             if (ImGui::MenuItem("Transition Zone")) {
-                EditorCreateTransitionEntity("Transition", "", "", 0, 0, 0);
+                char name[ENTITY_NAME_LEN];
+                snprintf(name, sizeof(name), "Transition_%d", g_editor_state.level->entity_table.next_id);
+                EditorCreateTransitionEntity(name, "", "", 0, 0, 0);
             }
             ImGui::EndMenu();
         }
@@ -1347,6 +1511,21 @@ void RenderPropertyPanel(void) {
                 if (changed) MarkLevelDirty();
             }
         }
+
+        // Instanced mesh component
+        if (entity->component_mask & Component_InstancedMesh) {
+            RenderSectionSeparator();
+            struct InstancedMeshComponent* instanced = GetLEInstancedMesh(
+                &g_editor_state.level->entity_table,
+                &g_editor_state.level->components,
+                g_editor_state.selected
+            );
+
+            if (instanced && RenderComponentHeader("Instanced Mesh", &instanced->header.enabled,
+                                                   Component_InstancedMesh, g_editor_state.selected)) {
+                RenderInstancedMeshComponent(instanced);
+            }
+        }
         
         // Collider component
         if (entity->component_mask & Component_Collider) {
@@ -1855,10 +2034,18 @@ void RenderPropertyPanel(void) {
         if (ImGui::BeginPopup("AddComponentPopup")) {
             // Rendering components
             if (ImGui::BeginMenu("Rendering")) {
-                if (!(entity->component_mask & Component_Render) && 
+                if (!(entity->component_mask & Component_Render) &&
+                    !(entity->component_mask & Component_InstancedMesh) &&
                     IsComponentValidForRole(entity->role, Component_Render)) {
                     if (ImGui::MenuItem("Render")) {
                         EditorAddComponent(g_editor_state.selected, Component_Render);
+                    }
+                }
+                if (!(entity->component_mask & Component_InstancedMesh) &&
+                    !(entity->component_mask & Component_Render) &&
+                    IsComponentValidForRole(entity->role, Component_InstancedMesh)) {
+                    if (ImGui::MenuItem("Instanced Mesh")) {
+                        EditorAddComponent(g_editor_state.selected, Component_InstancedMesh);
                     }
                 }
                 if (!(entity->component_mask & Component_Camera) && 
@@ -2195,6 +2382,8 @@ void RenderDebugPanel(void) {
             ImGui::DragFloat("IBL Intensity", &g_light_system.ibl_intensity, 0.05f, 0.0f, 5.0f);
             ImGui::DragFloat("IBL Diffuse Scale", &g_light_system.ibl_diffuse_scale, 0.05f, 0.0f, 2.0f);
             ImGui::DragFloat("IBL Specular Scale", &g_light_system.ibl_specular_scale, 0.05f, 0.0f, 2.0f);
+            ImGui::Separator();
+            ImGui::DragFloat("Exposure", &g_light_system.exposure, 0.05f, 0.1f, 5.0f);
         }
 
         // Debug visualization section

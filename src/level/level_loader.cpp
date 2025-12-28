@@ -118,6 +118,45 @@ static void ParseRenderComponent(cJSON* json, struct LERenderComponent* comp) {
     if (visible && cJSON_IsBool(visible)) comp->visible = cJSON_IsTrue(visible);
 }
 
+static void ParseInstancedMeshComponent(cJSON* json, struct InstancedMeshComponent* comp) {
+    if (!json || !comp) return;
+
+    cJSON* model = cJSON_GetObjectItem(json, "model");
+    cJSON* color = cJSON_GetObjectItem(json, "color");
+    cJSON* visible = cJSON_GetObjectItem(json, "visible");
+    cJSON* cast_shadows = cJSON_GetObjectItem(json, "cast_shadows");
+    cJSON* receive_shadows = cJSON_GetObjectItem(json, "receive_shadows");
+    cJSON* instances = cJSON_GetObjectItem(json, "instances");
+
+    if (model && cJSON_IsString(model)) {
+        strncpy(comp->model_path, model->valuestring, sizeof(comp->model_path) - 1);
+        comp->model_path[sizeof(comp->model_path) - 1] = '\0';
+    }
+
+    if (color) ParseVec4(color, comp->base_color);
+    if (visible && cJSON_IsBool(visible)) comp->visible = cJSON_IsTrue(visible);
+    if (cast_shadows && cJSON_IsBool(cast_shadows)) comp->cast_shadows = cJSON_IsTrue(cast_shadows);
+    if (receive_shadows && cJSON_IsBool(receive_shadows)) comp->receive_shadows = cJSON_IsTrue(receive_shadows);
+
+    if (instances && cJSON_IsArray(instances)) {
+        cJSON* inst = NULL;
+        cJSON_ArrayForEach(inst, instances) {
+            if (!inst || !cJSON_IsObject(inst)) continue;
+
+            struct InstanceTransform* t = AddInstanceTransform(comp);
+            if (!t) break;
+
+            cJSON* pos = cJSON_GetObjectItem(inst, "position");
+            cJSON* rot = cJSON_GetObjectItem(inst, "rotation");
+            cJSON* scale = cJSON_GetObjectItem(inst, "scale");
+
+            if (pos) ParseVec3(pos, t->position);
+            if (rot) ParseVec3(rot, t->rotation);
+            if (scale) ParseVec3(scale, t->scale);
+        }
+    }
+}
+
 // Parse collider component
 static void ParseColliderComponent(cJSON* json, struct ColliderComponent* comp) {
     if (!json || !comp) return;
@@ -394,6 +433,14 @@ static void ParseEntity(struct LevelData* level, cJSON* json) {
             AddLEComponent(&level->entity_table, &level->components, handle, Component_Render);
             struct LERenderComponent* comp = GetLERender(&level->entity_table, &level->components, handle);
             if (comp) ParseRenderComponent(render, comp);
+        }
+
+        // Instanced mesh
+        cJSON* instanced_mesh = cJSON_GetObjectItem(components, "instanced_mesh");
+        if (instanced_mesh) {
+            AddLEComponent(&level->entity_table, &level->components, handle, Component_InstancedMesh);
+            struct InstancedMeshComponent* comp = GetLEInstancedMesh(&level->entity_table, &level->components, handle);
+            if (comp) ParseInstancedMeshComponent(instanced_mesh, comp);
         }
         
         // Collider

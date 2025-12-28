@@ -25,8 +25,9 @@ enum ComponentType {
     Component_Light = (1 << 9),
     Component_Hierarchy = (1 << 10),
     Component_CameraRig = (1 << 11),
+    Component_InstancedMesh = (1 << 12),
 
-    Component_Count = 12
+    Component_Count = 13
 };
 
 // Component category for editor grouping
@@ -61,6 +62,28 @@ struct LERenderComponent {
     int mesh_index;
     int material_index;
     float color[4];        // RGBA tint
+    int visible;
+    int cast_shadows;
+    int receive_shadows;
+};
+
+struct InstanceTransform {
+    float position[3];
+    float rotation[3];     // Euler angles in radians
+    float scale[3];
+};
+
+struct InstancedMeshComponent {
+    struct ComponentHeader header;
+    char model_path[256];
+    int mesh_index;
+    int material_index;
+    float base_color[4];
+
+    struct InstanceTransform* transforms;  // Dynamic array
+    int transform_count;
+    int transform_capacity;
+
     int visible;
     int cast_shadows;
     int receive_shadows;
@@ -241,6 +264,7 @@ struct HierarchyComponent {
 struct ComponentArrays {
     struct TransformComponent transforms[MAX_ENTITIES];
     struct LERenderComponent renders[MAX_ENTITIES];
+    struct InstancedMeshComponent instanced_meshes[MAX_ENTITIES];
     struct ScriptComponent scripts[MAX_ENTITIES];
     struct ColliderComponent colliders[MAX_ENTITIES];
     struct LightComponent lights[MAX_ENTITIES];
@@ -254,6 +278,7 @@ struct ComponentArrays {
 
     int transform_count;
     int render_count;
+    int instanced_mesh_count;
     int script_count;
     int collider_count;
     int light_count;
@@ -271,12 +296,18 @@ void ClearComponentArrays(struct ComponentArrays* arrays);
 // Component creation helpers
 void InitTransformComponent(struct TransformComponent* comp);
 void InitRenderComponent(struct LERenderComponent* comp);
+void InitInstancedMeshComponent(struct InstancedMeshComponent* comp);
 void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
 void InitCameraRigComponent(struct CameraRigComponent* comp);
 void InitLightComponent(struct LightComponent* comp);
 void InitHierarchyComponent(struct HierarchyComponent* comp);
+
+// Instanced mesh transform management helpers
+struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp);
+void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index);
+void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp);
 
 // Script instance management helpers
 struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name);
@@ -287,6 +318,7 @@ struct ScriptInstance* FindScriptInstance(struct ScriptComponent* comp, const ch
 // Get component index (returns -1 if array full)
 int AllocateTransform(struct ComponentArrays* arrays);
 int AllocateRender(struct ComponentArrays* arrays);
+int AllocateInstancedMesh(struct ComponentArrays* arrays);
 int AllocateScript(struct ComponentArrays* arrays);
 int AllocateCollider(struct ComponentArrays* arrays);
 int AllocateLight(struct ComponentArrays* arrays);
