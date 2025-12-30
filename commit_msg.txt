@@ -1,16 +1,15 @@
-chore: implement cross-entity reference system (Phase 5)
+feat(instanced mesh): add explicit instancing system
 
-- Add entity reference serializer and remapping logic for level save/load
-- Update level saver and loader to serialize entity references as JSON objects
-- Implement ImGui-based entity picker UI integrated into property inspector
-- Extend script parameter system with entity reference types and encoding/decoding functions
-- Add comprehensive test suites for reference resolution, serialization, and UI
-- Refactor core entity handling to use array indices instead of raw entity IDs
-- Update build configuration and cartridge initialization for new files
-- Fix Vulkan NDC coordinate system in projection matrices
-- Resolve various build warnings and deprecation warnings
-
-This commit finalizes Phase 5 of the cross-entity reference implementation,
-including serialization, editor UI, and script integration. All related files
-have been modified or created, and the implementation is now complete
-and ready for Phase 6 (examples and final testing).
+- Add Component_InstancedMesh enum and struct definitions
+- Add InstanceTransform struct for per-instance transforms
+- Add instanced_meshes array to ComponentArrays
+- Implement management functions: InitInstancedMeshComponent, AddInstanceTransform, RemoveInstanceTransform, FreeInstancedMeshInstances, AllocateInstancedMesh
+- Update component compatibility and AddLEComponent for InstancedMesh
+- Add editor UI: RenderInstancedMeshComponent and asset browser integration
+- Add serialization/deserialization for level files
+- Update lighting system exposure handling
+- Update undo/redo for component changes
+- Update level parsing to support instanced_mesh blocks
+- Expose Instanced Mesh in component creation UI
+- Add ImGui UI for editing transforms, colors, visibility
+- Fix bugs and clean up dead code
