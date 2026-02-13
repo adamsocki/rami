@@ -2236,169 +2236,437 @@ void RenderLevelSettingsPanel(void) {
     ImGui::End();
 }
 
+// Helper to draw a styled value label with color coding
+static void DrawValueLabel(const char* label, const char* value, ImU32 value_color = 0) {
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine();
+    if (value_color != 0) {
+        ImGui::PushStyleColor(ImGuiCol_Text, value_color);
+    }
+    ImGui::Text("%s", value);
+    if (value_color != 0) {
+        ImGui::PopStyleColor();
+    }
+}
+
+// Helper to draw a vec3 with colored components
+static void DrawVec3Label(const char* label, float x, float y, float z) {
+    ImGui::TextDisabled("%s", label);
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 100, 100, 255));
+    ImGui::Text("%.2f", x);
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0, 2);
+    ImGui::TextDisabled(",");
+    ImGui::SameLine(0, 2);
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 255, 100, 255));
+    ImGui::Text("%.2f", y);
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0, 2);
+    ImGui::TextDisabled(",");
+    ImGui::SameLine(0, 2);
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 150, 255, 255));
+    ImGui::Text("%.2f", z);
+    ImGui::PopStyleColor();
+}
+
+// Helper to draw a section card with background
+static bool BeginDebugSection(const char* title, bool default_open = true) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(30, 30, 35, 255));
+
+    bool result = ImGui::CollapsingHeader(title, default_open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    return result;
+}
+
 void RenderDebugPanel(void) {
+    // Set minimum window size for readability
+    ImGui::SetNextWindowSizeConstraints(ImVec2(320, 200), ImVec2(600, 1200));
+
+    // Push custom styles for the debug panel
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 12));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 6));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 4));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(22, 22, 26, 245));
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(40, 40, 50, 255));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(50, 60, 80, 255));
+    ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(60, 70, 90, 255));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(70, 85, 110, 255));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(80, 100, 130, 255));
+
     if (ImGui::Begin("Debug Panel", &s_show_debug_panel)) {
-        // Camera section
-        if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
-            // Editor camera info
-            ImGui::Text("Editor Camera:");
-            float cam_pos[3];
-            GetCameraPosition(cam_pos);
-            ImGui::Text("  Position: %.2f, %.2f, %.2f", cam_pos[0], cam_pos[1], cam_pos[2]);
+        // Use tabs for better organization
+        if (ImGui::BeginTabBar("DebugTabs", ImGuiTabBarFlags_Reorderable)) {
 
-            float cam_front[3];
-            GetCameraFront(cam_front);
-            ImGui::Text("  Front: %.2f, %.2f, %.2f", cam_front[0], cam_front[1], cam_front[2]);
+            // ==================== CAMERA TAB ====================
+            if (ImGui::BeginTabItem("Camera")) {
+                ImGui::Spacing();
 
-            ImGui::Text("  Yaw: %.1f, Pitch: %.1f", g_camera_system.yaw, g_camera_system.pitch);
+                // Editor Camera Section
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 200, 255, 255));
+                ImGui::Text("EDITOR CAMERA");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
 
-            if (ImGui::Button("Reset Editor Camera")) {
-                g_camera_system.editor_transform.position[0] = 0.0f;
-                g_camera_system.editor_transform.position[1] = 5.0f;
-                g_camera_system.editor_transform.position[2] = 10.0f;
-                g_camera_system.yaw = -90.0f;
-                g_camera_system.pitch = -20.0f;
-            }
+                float cam_pos[3];
+                GetCameraPosition(cam_pos);
+                DrawVec3Label("Position:", cam_pos[0], cam_pos[1], cam_pos[2]);
 
-            ImGui::Separator();
+                float cam_front[3];
+                GetCameraFront(cam_front);
+                DrawVec3Label("Direction:", cam_front[0], cam_front[1], cam_front[2]);
 
-            // Level camera info
-            ImGui::Text("Level Camera:");
-            if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
-                struct LEEntity* cam_entity = GetLEEntity(&g_editor_state.level->entity_table, g_camera_system.active_camera);
-                if (cam_entity) {
-                    ImGui::Text("  Entity: %s", cam_entity->name);
-                    struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
-                                                                              &g_editor_state.level->components,
-                                                                              g_camera_system.active_camera);
-                    if (cam_transform) {
-                        ImGui::Text("  Position: %.2f, %.2f, %.2f",
-                                    cam_transform->position[0], cam_transform->position[1], cam_transform->position[2]);
-                    }
+                ImGui::TextDisabled("Yaw:");
+                ImGui::SameLine();
+                ImGui::Text("%.1f", g_camera_system.yaw);
+                ImGui::SameLine();
+                ImGui::TextDisabled("  Pitch:");
+                ImGui::SameLine();
+                ImGui::Text("%.1f", g_camera_system.pitch);
+
+                ImGui::Spacing();
+                ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(60, 80, 120, 255));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(80, 100, 150, 255));
+                if (ImGui::Button("Reset Camera", ImVec2(-1, 28))) {
+                    g_camera_system.editor_transform.position[0] = 0.0f;
+                    g_camera_system.editor_transform.position[1] = 5.0f;
+                    g_camera_system.editor_transform.position[2] = 10.0f;
+                    g_camera_system.yaw = -90.0f;
+                    g_camera_system.pitch = -20.0f;
                 }
-            } else {
-                ImGui::Text("  (No active level camera)");
-            }
+                ImGui::PopStyleColor(2);
 
-            bool use_editor = g_camera_system.use_editor_camera != 0;
-            if (ImGui::Checkbox("Use Editor Camera", &use_editor)) {
-                UseEditorCamera(use_editor ? 1 : 0);
-            }
+                ImGui::Spacing();
+                ImGui::Spacing();
 
-            if (ImGui::Button("Go To Level Camera") && g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
-                struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
-                                                                          &g_editor_state.level->components,
-                                                                          g_camera_system.active_camera);
-                if (cam_transform) {
-                    g_camera_system.editor_transform.position[0] = cam_transform->position[0];
-                    g_camera_system.editor_transform.position[1] = cam_transform->position[1];
-                    g_camera_system.editor_transform.position[2] = cam_transform->position[2];
-                }
-            }
-        }
+                // Level Camera Section
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 200, 100, 255));
+                ImGui::Text("LEVEL CAMERA");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
 
-        // Entity section
-        if (ImGui::CollapsingHeader("Entities", ImGuiTreeNodeFlags_DefaultOpen)) {
-            if (g_editor_state.level) {
-                int total_count = GetLEEntityCount(&g_editor_state.level->entity_table);
-                int render_count = g_editor_state.level->components.render_count;
-
-                ImGui::Text("Total Entities: %d", total_count);
-                ImGui::Text("With Render Component: %d", render_count);
-
-                // Selected entity info
-                if (g_editor_state.selected.index >= 0) {
-                    ImGui::Separator();
-                    ImGui::Text("Selected Entity:");
-
-                    struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
-                    if (entity) {
-                        ImGui::Text("  Name: %s", entity->name);
-                        ImGui::Text("  ID: %d (gen %d)", entity->id, entity->generation);
-                        ImGui::Text("  Active: %s", entity->active ? "Yes" : "No");
-                        ImGui::Text("  Role: %s", GetRoleName(entity->role));
-
-                        struct TransformComponent* transform = GetLETransform(&g_editor_state.level->entity_table,
-                                                                              &g_editor_state.level->components,
-                                                                              g_editor_state.selected);
-                        if (transform) {
-                            ImGui::Text("  Position: %.2f, %.2f, %.2f",
-                                        transform->position[0], transform->position[1], transform->position[2]);
-                            ImGui::Text("  Rotation (deg): %.2f, %.2f, %.2f",
-                                        transform->rotation[0] * 57.2957795f,
-                                        transform->rotation[1] * 57.2957795f,
-                                        transform->rotation[2] * 57.2957795f);
-                            ImGui::Text("  Scale: %.2f, %.2f, %.2f",
-                                        transform->scale[0], transform->scale[1], transform->scale[2]);
-                        }
-
-                        struct LERenderComponent* render = GetLERender(&g_editor_state.level->entity_table,
-                                                                       &g_editor_state.level->components,
-                                                                       g_editor_state.selected);
-                        if (render) {
-                            ImGui::Text("  Visible: %s", render->visible ? "Yes" : "No");
-                            ImGui::Text("  Model: %s", render->model_path[0] ? render->model_path : "(none)");
-                            ImGui::Text("  Mesh Index: %d", render->mesh_index);
-                            ImGui::Text("  Color: %.2f, %.2f, %.2f, %.2f",
-                                        render->color[0], render->color[1], render->color[2], render->color[3]);
-                        }
-                    }
-
-                    if (ImGui::Button("Jump to Selected")) {
-                        struct TransformComponent* transform = GetLETransform(&g_editor_state.level->entity_table,
-                                                                              &g_editor_state.level->components,
-                                                                              g_editor_state.selected);
-                        if (transform) {
-                            g_camera_system.editor_transform.position[0] = transform->position[0];
-                            g_camera_system.editor_transform.position[1] = transform->position[1] + 3.0f;
-                            g_camera_system.editor_transform.position[2] = transform->position[2] + 5.0f;
+                if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
+                    struct LEEntity* cam_entity = GetLEEntity(&g_editor_state.level->entity_table, g_camera_system.active_camera);
+                    if (cam_entity) {
+                        DrawValueLabel("Entity:", cam_entity->name, IM_COL32(255, 255, 255, 255));
+                        struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                                  &g_editor_state.level->components,
+                                                                                  g_camera_system.active_camera);
+                        if (cam_transform) {
+                            DrawVec3Label("Position:", cam_transform->position[0], cam_transform->position[1], cam_transform->position[2]);
                         }
                     }
                 } else {
-                    ImGui::Text("(No entity selected)");
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 150, 150, 255));
+                    ImGui::Text("No active level camera");
+                    ImGui::PopStyleColor();
                 }
-            } else {
-                ImGui::Text("(No level loaded)");
+
+                ImGui::Spacing();
+
+                bool use_editor = g_camera_system.use_editor_camera != 0;
+                if (ImGui::Checkbox("Use Editor Camera (F1)", &use_editor)) {
+                    UseEditorCamera(use_editor ? 1 : 0);
+                }
+
+                if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(80, 100, 60, 255));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(100, 130, 80, 255));
+                    if (ImGui::Button("Go To Level Camera", ImVec2(-1, 28))) {
+                        struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                                  &g_editor_state.level->components,
+                                                                                  g_camera_system.active_camera);
+                        if (cam_transform) {
+                            g_camera_system.editor_transform.position[0] = cam_transform->position[0];
+                            g_camera_system.editor_transform.position[1] = cam_transform->position[1];
+                            g_camera_system.editor_transform.position[2] = cam_transform->position[2];
+                        }
+                    }
+                    ImGui::PopStyleColor(2);
+                }
+
+                ImGui::EndTabItem();
             }
-        }
 
-        // Rendering section
-        if (ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen)) {
-            uint32_t instance_count = GetInstanceCount();
-            ImGui::Text("Instance Count: %u", instance_count);
-            ImGui::Text("Level Pointer: %s", g_editor_state.level ? "Valid" : "NULL");
+            // ==================== ENTITIES TAB ====================
+            if (ImGui::BeginTabItem("Entities")) {
+                ImGui::Spacing();
 
-            struct VulkanContext* vk = GetVulkanContext();
-            if (vk) {
-                ImGui::Text("Mesh Count: %u", vk->mesh_count);
-                ImGui::Text("Material Count: %u", vk->material_count);
-                ImGui::Text("Texture Count: %u", vk->texture_count);
+                if (g_editor_state.level) {
+                    int total_count = GetLEEntityCount(&g_editor_state.level->entity_table);
+                    int render_count = g_editor_state.level->components.render_count;
+
+                    // Stats bar
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(35, 40, 50, 255));
+                    ImGui::BeginChild("EntityStats", ImVec2(-1, 50), true, ImGuiWindowFlags_NoScrollbar);
+
+                    ImGui::Columns(2, "stats_cols", false);
+                    ImGui::TextDisabled("Total Entities");
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 200, 255, 255));
+                    ImGui::Text("%d", total_count);
+                    ImGui::PopStyleColor();
+
+                    ImGui::NextColumn();
+                    ImGui::TextDisabled("With Renderer");
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 255, 150, 255));
+                    ImGui::Text("%d", render_count);
+                    ImGui::PopStyleColor();
+                    ImGui::Columns(1);
+
+                    ImGui::EndChild();
+                    ImGui::PopStyleColor();
+
+                    ImGui::Spacing();
+
+                    // Selected entity info
+                    if (g_editor_state.selected.index >= 0) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 220, 100, 255));
+                        ImGui::Text("SELECTED ENTITY");
+                        ImGui::PopStyleColor();
+                        ImGui::Separator();
+                        ImGui::Spacing();
+
+                        struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
+                        if (entity) {
+                            // Entity header with name
+                            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+                            ImGui::Text("%s", entity->name);
+                            ImGui::PopStyleColor();
+
+                            ImGui::SameLine();
+                            ImGui::PushStyleColor(ImGuiCol_Text, entity->active ? IM_COL32(100, 255, 100, 255) : IM_COL32(255, 100, 100, 255));
+                            ImGui::Text("[%s]", entity->active ? "Active" : "Inactive");
+                            ImGui::PopStyleColor();
+
+                            ImGui::TextDisabled("ID: %d  Gen: %d  Role: %s", entity->id, entity->generation, GetRoleName(entity->role));
+
+                            ImGui::Spacing();
+
+                            // Transform info
+                            struct TransformComponent* transform = GetLETransform(&g_editor_state.level->entity_table,
+                                                                                  &g_editor_state.level->components,
+                                                                                  g_editor_state.selected);
+                            if (transform) {
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(40, 45, 55, 255));
+                                ImGui::BeginChild("TransformInfo", ImVec2(-1, 70), true);
+
+                                DrawVec3Label("Pos:", transform->position[0], transform->position[1], transform->position[2]);
+                                DrawVec3Label("Rot:", transform->rotation[0] * 57.2957795f,
+                                              transform->rotation[1] * 57.2957795f,
+                                              transform->rotation[2] * 57.2957795f);
+                                DrawVec3Label("Scale:", transform->scale[0], transform->scale[1], transform->scale[2]);
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleColor();
+                            }
+
+                            // Render component info
+                            struct LERenderComponent* render = GetLERender(&g_editor_state.level->entity_table,
+                                                                           &g_editor_state.level->components,
+                                                                           g_editor_state.selected);
+                            if (render) {
+                                ImGui::Spacing();
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(45, 40, 50, 255));
+                                ImGui::BeginChild("RenderInfo", ImVec2(-1, 60), true);
+
+                                DrawValueLabel("Visible:", render->visible ? "Yes" : "No",
+                                              render->visible ? IM_COL32(100, 255, 100, 255) : IM_COL32(255, 100, 100, 255));
+                                DrawValueLabel("Model:", render->model_path[0] ? render->model_path : "(none)", IM_COL32(180, 180, 200, 255));
+
+                                ImGui::TextDisabled("Mesh: %d  Color:", render->mesh_index);
+                                ImGui::SameLine();
+                                ImVec4 col(render->color[0], render->color[1], render->color[2], render->color[3]);
+                                ImGui::ColorButton("##color", col, ImGuiColorEditFlags_NoTooltip, ImVec2(16, 16));
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleColor();
+                            }
+
+                            ImGui::Spacing();
+                            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(80, 120, 80, 255));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(100, 150, 100, 255));
+                            if (ImGui::Button("Jump to Selected", ImVec2(-1, 28))) {
+                                struct TransformComponent* t = GetLETransform(&g_editor_state.level->entity_table,
+                                                                              &g_editor_state.level->components,
+                                                                              g_editor_state.selected);
+                                if (t) {
+                                    g_camera_system.editor_transform.position[0] = t->position[0];
+                                    g_camera_system.editor_transform.position[1] = t->position[1] + 3.0f;
+                                    g_camera_system.editor_transform.position[2] = t->position[2] + 5.0f;
+                                }
+                            }
+                            ImGui::PopStyleColor(2);
+                        }
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 150, 150, 255));
+                        ImGui::Text("No entity selected");
+                        ImGui::PopStyleColor();
+                    }
+                } else {
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 150, 100, 255));
+                    ImGui::Text("No level loaded");
+                    ImGui::PopStyleColor();
+                }
+
+                ImGui::EndTabItem();
             }
 
-            int ibl_enabled = g_light_system.ibl_intensity > 0.5f;
-            if (ImGui::Checkbox("Enable IBL", (bool*)&ibl_enabled)) {
-                g_light_system.ibl_intensity = ibl_enabled ? 1.0f : 0.0f;
+            // ==================== RENDERING TAB ====================
+            if (ImGui::BeginTabItem("Rendering")) {
+                ImGui::Spacing();
+
+                // Stats section
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 220, 255, 255));
+                ImGui::Text("RENDER STATS");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(35, 40, 50, 255));
+                ImGui::BeginChild("RenderStats", ImVec2(-1, 80), true);
+
+                uint32_t instance_count = GetInstanceCount();
+                struct VulkanContext* vk = GetVulkanContext();
+
+                ImGui::Columns(2, "render_stats_cols", false);
+
+                ImGui::TextDisabled("Instances");
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 200, 100, 255));
+                ImGui::Text("%u", instance_count);
+                ImGui::PopStyleColor();
+
+                ImGui::TextDisabled("Meshes");
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 200, 255, 255));
+                ImGui::Text("%u", vk ? vk->mesh_count : 0);
+                ImGui::PopStyleColor();
+
+                ImGui::NextColumn();
+
+                ImGui::TextDisabled("Materials");
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 150, 255, 255));
+                ImGui::Text("%u", vk ? vk->material_count : 0);
+                ImGui::PopStyleColor();
+
+                ImGui::TextDisabled("Textures");
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 255, 200, 255));
+                ImGui::Text("%u", vk ? vk->texture_count : 0);
+                ImGui::PopStyleColor();
+
+                ImGui::Columns(1);
+                ImGui::EndChild();
+                ImGui::PopStyleColor();
+
+                ImGui::Spacing();
+                ImGui::Spacing();
+
+                // IBL Controls
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 180, 100, 255));
+                ImGui::Text("LIGHTING (IBL)");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                int ibl_enabled = g_light_system.ibl_intensity > 0.5f;
+                if (ImGui::Checkbox("Enable IBL", (bool*)&ibl_enabled)) {
+                    g_light_system.ibl_intensity = ibl_enabled ? 1.0f : 0.0f;
+                }
+
+                ImGui::PushItemWidth(-1);
+                ImGui::TextDisabled("Intensity");
+                ImGui::SliderFloat("##ibl_intensity", &g_light_system.ibl_intensity, 0.0f, 5.0f, "%.2f");
+
+                ImGui::TextDisabled("Diffuse");
+                ImGui::SliderFloat("##ibl_diffuse", &g_light_system.ibl_diffuse_scale, 0.0f, 2.0f, "%.2f");
+
+                ImGui::TextDisabled("Specular");
+                ImGui::SliderFloat("##ibl_specular", &g_light_system.ibl_specular_scale, 0.0f, 2.0f, "%.2f");
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("Exposure");
+                ImGui::SliderFloat("##exposure", &g_light_system.exposure, 0.1f, 5.0f, "%.2f");
+                ImGui::PopItemWidth();
+
+                ImGui::EndTabItem();
             }
-            ImGui::DragFloat("IBL Intensity", &g_light_system.ibl_intensity, 0.05f, 0.0f, 5.0f);
-            ImGui::DragFloat("IBL Diffuse Scale", &g_light_system.ibl_diffuse_scale, 0.05f, 0.0f, 2.0f);
-            ImGui::DragFloat("IBL Specular Scale", &g_light_system.ibl_specular_scale, 0.05f, 0.0f, 2.0f);
-            ImGui::Separator();
-            ImGui::DragFloat("Exposure", &g_light_system.exposure, 0.05f, 0.1f, 5.0f);
-        }
 
-        // Debug visualization section
-        if (ImGui::CollapsingHeader("Debug Visualization", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Show Grid", (bool*)&g_debug_render.show_grid);
-            ImGui::Checkbox("Show Origin Axes", (bool*)&g_debug_render.show_origin_axes);
-            ImGui::Checkbox("Show Entity Markers", (bool*)&g_debug_render.show_entity_markers);
-            ImGui::Checkbox("Show Bounding Boxes", (bool*)&g_debug_render.show_bounding_boxes);
-            ImGui::Checkbox("Show Camera Frustum", (bool*)&g_debug_render.show_camera_frustum);
-            ImGui::Checkbox("Show Light Gizmos", (bool*)&g_debug_render.show_light_gizmos);
+            // ==================== VISUALIZATION TAB ====================
+            if (ImGui::BeginTabItem("Visuals")) {
+                ImGui::Spacing();
 
-            ImGui::Separator();
-            ImGui::DragFloat("Grid Size", &g_debug_render.grid_size, 1.0f, 1.0f, 100.0f);
-            ImGui::DragFloat("Grid Spacing", &g_debug_render.grid_spacing, 0.1f, 0.1f, 10.0f);
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 255, 200, 255));
+                ImGui::Text("DEBUG OVERLAYS");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                // Toggle buttons with colored indicators
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 6));
+
+                bool show_grid = g_debug_render.show_grid != 0;
+                if (ImGui::Checkbox("Show Grid", &show_grid)) {
+                    g_debug_render.show_grid = show_grid ? 1 : 0;
+                }
+
+                bool show_origin = g_debug_render.show_origin_axes != 0;
+                if (ImGui::Checkbox("Show Origin Axes", &show_origin)) {
+                    g_debug_render.show_origin_axes = show_origin ? 1 : 0;
+                }
+
+                bool show_markers = g_debug_render.show_entity_markers != 0;
+                if (ImGui::Checkbox("Show Entity Markers", &show_markers)) {
+                    g_debug_render.show_entity_markers = show_markers ? 1 : 0;
+                }
+
+                bool show_bounds = g_debug_render.show_bounding_boxes != 0;
+                if (ImGui::Checkbox("Show Bounding Boxes", &show_bounds)) {
+                    g_debug_render.show_bounding_boxes = show_bounds ? 1 : 0;
+                }
+
+                bool show_frustum = g_debug_render.show_camera_frustum != 0;
+                if (ImGui::Checkbox("Show Camera Frustum", &show_frustum)) {
+                    g_debug_render.show_camera_frustum = show_frustum ? 1 : 0;
+                }
+
+                bool show_lights = g_debug_render.show_light_gizmos != 0;
+                if (ImGui::Checkbox("Show Light Gizmos", &show_lights)) {
+                    g_debug_render.show_light_gizmos = show_lights ? 1 : 0;
+                }
+
+                ImGui::PopStyleVar();
+
+                ImGui::Spacing();
+                ImGui::Spacing();
+
+                // Grid settings
+                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 200, 255, 255));
+                ImGui::Text("GRID SETTINGS");
+                ImGui::PopStyleColor();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                ImGui::PushItemWidth(-1);
+                ImGui::TextDisabled("Grid Size");
+                ImGui::SliderFloat("##grid_size", &g_debug_render.grid_size, 1.0f, 100.0f, "%.0f");
+
+                ImGui::TextDisabled("Grid Spacing");
+                ImGui::SliderFloat("##grid_spacing", &g_debug_render.grid_spacing, 0.1f, 10.0f, "%.1f");
+                ImGui::PopItemWidth();
+
+                ImGui::EndTabItem();
+            }
+
+            ImGui::EndTabBar();
         }
     }
     ImGui::End();
+
+    // Pop all custom styles
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(3);
 }
