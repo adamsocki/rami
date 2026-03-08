@@ -9,7 +9,7 @@
 
 // ImGui descriptor pool (separate from main descriptor pool)
 static VkDescriptorPool g_imgui_descriptor_pool = VK_NULL_HANDLE;
-static int gUseLightTheme = 0;
+static enum EditorTheme gCurrentTheme = Theme_MidnightStudio;
 static const char* gEditorLayoutPath = "imgui_editor_layout.ini";
 
 // Check Vulkan result helper for ImGui
@@ -19,71 +19,361 @@ static void check_vk_result(VkResult err) {
     }
 }
 
-static void ApplyEditorTheme(int useLightTheme) {
-    if (useLightTheme) {
-        ImGui::StyleColorsLight();
-    } else {
-        ImGui::StyleColorsDark();
+const char* GetEditorThemeName(enum EditorTheme theme) {
+    switch (theme) {
+        case Theme_MidnightStudio: return "Midnight Studio";
+        case Theme_ArcticLight:    return "Arctic Light";
+        case Theme_EmberForge:     return "Ember Forge";
+        default:                   return "Unknown";
     }
+}
 
+// ============================================================
+//  THEME 1: MIDNIGHT STUDIO
+//  Deep charcoal base with warm amber/gold accents.
+//  Inspired by professional DCC tools. Easy on the eyes for
+//  long sessions. High contrast where it matters.
+// ============================================================
+static void ApplyThemeMidnightStudio(void) {
+    ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
-    ImVec4* colors = style.Colors;
+    ImVec4* c = style.Colors;
 
-    if (useLightTheme) {
-        colors[ImGuiCol_WindowBg] = ImVec4(0.94f, 0.94f, 0.95f, 1.00f);
-        colors[ImGuiCol_ChildBg] = ImVec4(0.97f, 0.97f, 0.98f, 1.00f);
-        colors[ImGuiCol_Header] = ImVec4(0.20f, 0.45f, 0.85f, 0.25f);
-        colors[ImGuiCol_HeaderHovered] = ImVec4(0.20f, 0.45f, 0.85f, 0.45f);
-        colors[ImGuiCol_HeaderActive] = ImVec4(0.20f, 0.45f, 0.85f, 0.65f);
-        colors[ImGuiCol_Tab] = ImVec4(0.86f, 0.88f, 0.92f, 1.00f);
-        colors[ImGuiCol_TabHovered] = ImVec4(0.20f, 0.45f, 0.85f, 0.50f);
-        colors[ImGuiCol_TabActive] = ImVec4(0.20f, 0.45f, 0.85f, 0.85f);
-        colors[ImGuiCol_TabUnfocused] = ImVec4(0.88f, 0.90f, 0.93f, 1.00f);
-        colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.78f, 0.82f, 0.90f, 1.00f);
-        colors[ImGuiCol_DockingPreview] = ImVec4(0.20f, 0.45f, 0.85f, 0.70f);
-        colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.88f, 0.88f, 0.90f, 1.00f);
-        colors[ImGuiCol_TitleBg] = ImVec4(0.84f, 0.86f, 0.90f, 1.00f);
-        colors[ImGuiCol_TitleBgActive] = ImVec4(0.76f, 0.80f, 0.88f, 1.00f);
-        colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.84f, 0.86f, 0.90f, 0.75f);
-    } else {
-        // Dark theme with blue accents
-        colors[ImGuiCol_WindowBg] = ImVec4(0.12f, 0.12f, 0.13f, 1.00f);
-        colors[ImGuiCol_ChildBg] = ImVec4(0.15f, 0.15f, 0.16f, 1.00f);
-        colors[ImGuiCol_Header] = ImVec4(0.26f, 0.59f, 0.98f, 0.31f);
-        colors[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-        colors[ImGuiCol_HeaderActive] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-        colors[ImGuiCol_Tab] = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
-        colors[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-        colors[ImGuiCol_TabActive] = ImVec4(0.24f, 0.46f, 0.85f, 1.00f);
-        colors[ImGuiCol_TabUnfocused] = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-        colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.20f, 0.37f, 0.70f, 1.00f);
-        colors[ImGuiCol_DockingPreview] = ImVec4(0.26f, 0.59f, 0.98f, 0.70f);
-        colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
-        colors[ImGuiCol_TitleBg] = ImVec4(0.10f, 0.10f, 0.11f, 1.00f);
-        colors[ImGuiCol_TitleBgActive] = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
-        colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.10f, 0.10f, 0.11f, 0.75f);
-    }
+    // -- Base surfaces --
+    c[ImGuiCol_WindowBg]            = ImVec4(0.098f, 0.098f, 0.110f, 1.00f);
+    c[ImGuiCol_ChildBg]             = ImVec4(0.118f, 0.118f, 0.133f, 1.00f);
+    c[ImGuiCol_PopupBg]             = ImVec4(0.118f, 0.118f, 0.133f, 0.98f);
+    c[ImGuiCol_Border]              = ImVec4(0.220f, 0.220f, 0.250f, 0.50f);
+    c[ImGuiCol_BorderShadow]        = ImVec4(0.000f, 0.000f, 0.000f, 0.00f);
 
-    // Improved spacing and rounding
-    style.WindowPadding = ImVec2(8.0f, 8.0f);
-    style.FramePadding = ImVec2(5.0f, 3.0f);
-    style.ItemSpacing = ImVec2(8.0f, 4.0f);
-    style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
-    style.IndentSpacing = 20.0f;
-    style.ScrollbarSize = 14.0f;
-    style.WindowRounding = 4.0f;
-    style.ChildRounding = 4.0f;
-    style.FrameRounding = 3.0f;
-    style.PopupRounding = 4.0f;
-    style.ScrollbarRounding = 9.0f;
-    style.GrabRounding = 3.0f;
-    style.TabRounding = 4.0f;
-    style.WindowBorderSize = 1.0f;
-    style.FrameBorderSize = 0.0f;
-    style.PopupBorderSize = 1.0f;
-    style.TabBorderSize = 0.0f;
+    // -- Title bars --
+    c[ImGuiCol_TitleBg]             = ImVec4(0.075f, 0.075f, 0.086f, 1.00f);
+    c[ImGuiCol_TitleBgActive]       = ImVec4(0.110f, 0.098f, 0.075f, 1.00f);
+    c[ImGuiCol_TitleBgCollapsed]    = ImVec4(0.075f, 0.075f, 0.086f, 0.75f);
+    c[ImGuiCol_MenuBarBg]           = ImVec4(0.110f, 0.110f, 0.122f, 1.00f);
+
+    // -- Tabs --
+    c[ImGuiCol_Tab]                 = ImVec4(0.145f, 0.140f, 0.148f, 1.00f);
+    c[ImGuiCol_TabHovered]          = ImVec4(0.780f, 0.580f, 0.200f, 0.65f);
+    c[ImGuiCol_TabActive]           = ImVec4(0.690f, 0.490f, 0.120f, 1.00f);
+    c[ImGuiCol_TabUnfocused]        = ImVec4(0.120f, 0.118f, 0.125f, 1.00f);
+    c[ImGuiCol_TabUnfocusedActive]  = ImVec4(0.400f, 0.300f, 0.100f, 1.00f);
+
+    // -- Headers / collapsing headers --
+    c[ImGuiCol_Header]              = ImVec4(0.780f, 0.580f, 0.200f, 0.22f);
+    c[ImGuiCol_HeaderHovered]       = ImVec4(0.780f, 0.580f, 0.200f, 0.50f);
+    c[ImGuiCol_HeaderActive]        = ImVec4(0.780f, 0.580f, 0.200f, 0.72f);
+
+    // -- Buttons --
+    c[ImGuiCol_Button]              = ImVec4(0.180f, 0.175f, 0.190f, 1.00f);
+    c[ImGuiCol_ButtonHovered]       = ImVec4(0.690f, 0.490f, 0.120f, 0.85f);
+    c[ImGuiCol_ButtonActive]        = ImVec4(0.850f, 0.620f, 0.150f, 1.00f);
+
+    // -- Frame (inputs, sliders, checkboxes) --
+    c[ImGuiCol_FrameBg]             = ImVec4(0.155f, 0.150f, 0.165f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]      = ImVec4(0.200f, 0.195f, 0.215f, 1.00f);
+    c[ImGuiCol_FrameBgActive]       = ImVec4(0.250f, 0.240f, 0.260f, 1.00f);
+
+    // -- Checkbox / slider grab --
+    c[ImGuiCol_CheckMark]           = ImVec4(0.920f, 0.700f, 0.220f, 1.00f);
+    c[ImGuiCol_SliderGrab]          = ImVec4(0.780f, 0.580f, 0.200f, 0.90f);
+    c[ImGuiCol_SliderGrabActive]    = ImVec4(0.920f, 0.700f, 0.220f, 1.00f);
+
+    // -- Scrollbar --
+    c[ImGuiCol_ScrollbarBg]         = ImVec4(0.090f, 0.090f, 0.100f, 0.80f);
+    c[ImGuiCol_ScrollbarGrab]       = ImVec4(0.280f, 0.260f, 0.240f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered]= ImVec4(0.400f, 0.360f, 0.300f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.500f, 0.440f, 0.340f, 1.00f);
+
+    // -- Separator --
+    c[ImGuiCol_Separator]           = ImVec4(0.300f, 0.260f, 0.180f, 0.50f);
+    c[ImGuiCol_SeparatorHovered]    = ImVec4(0.780f, 0.580f, 0.200f, 0.70f);
+    c[ImGuiCol_SeparatorActive]     = ImVec4(0.920f, 0.700f, 0.220f, 1.00f);
+
+    // -- Resize grip --
+    c[ImGuiCol_ResizeGrip]          = ImVec4(0.780f, 0.580f, 0.200f, 0.15f);
+    c[ImGuiCol_ResizeGripHovered]   = ImVec4(0.780f, 0.580f, 0.200f, 0.50f);
+    c[ImGuiCol_ResizeGripActive]    = ImVec4(0.920f, 0.700f, 0.220f, 0.90f);
+
+    // -- Docking --
+    c[ImGuiCol_DockingPreview]      = ImVec4(0.780f, 0.580f, 0.200f, 0.60f);
+    c[ImGuiCol_DockingEmptyBg]      = ImVec4(0.120f, 0.120f, 0.130f, 1.00f);
+
+    // -- Text --
+    c[ImGuiCol_Text]                = ImVec4(0.900f, 0.890f, 0.860f, 1.00f);
+    c[ImGuiCol_TextDisabled]        = ImVec4(0.500f, 0.480f, 0.440f, 1.00f);
+    c[ImGuiCol_TextSelectedBg]      = ImVec4(0.780f, 0.580f, 0.200f, 0.35f);
+
+    // -- Nav --
+    c[ImGuiCol_NavHighlight]        = ImVec4(0.920f, 0.700f, 0.220f, 0.80f);
+
+    // -- Style geometry --
+    style.WindowPadding     = ImVec2(10.0f, 10.0f);
+    style.FramePadding      = ImVec2(8.0f, 4.0f);
+    style.CellPadding       = ImVec2(4.0f, 3.0f);
+    style.ItemSpacing       = ImVec2(8.0f, 5.0f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.IndentSpacing     = 18.0f;
+    style.ScrollbarSize     = 12.0f;
+    style.GrabMinSize       = 10.0f;
+
+    style.WindowRounding    = 6.0f;
+    style.ChildRounding     = 4.0f;
+    style.FrameRounding     = 4.0f;
+    style.PopupRounding     = 4.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.GrabRounding      = 3.0f;
+    style.TabRounding       = 4.0f;
+
+    style.WindowBorderSize  = 1.0f;
+    style.FrameBorderSize   = 0.0f;
+    style.PopupBorderSize   = 1.0f;
+    style.TabBorderSize     = 0.0f;
+
     style.WindowMenuButtonPosition = ImGuiDir_None;
-    style.ColorButtonPosition = ImGuiDir_Right;
+    style.ColorButtonPosition      = ImGuiDir_Right;
+}
+
+// ============================================================
+//  THEME 2: ARCTIC LIGHT
+//  Bright, airy workspace with icy blue accents and crisp
+//  typography contrast. Like working on a glacier.
+//  Excellent readability, minimal eye strain in well-lit rooms.
+// ============================================================
+static void ApplyThemeArcticLight(void) {
+    ImGui::StyleColorsLight();
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImVec4* c = style.Colors;
+
+    // -- Base surfaces --
+    c[ImGuiCol_WindowBg]            = ImVec4(0.955f, 0.960f, 0.970f, 1.00f);
+    c[ImGuiCol_ChildBg]             = ImVec4(0.975f, 0.978f, 0.985f, 1.00f);
+    c[ImGuiCol_PopupBg]             = ImVec4(0.980f, 0.982f, 0.988f, 0.98f);
+    c[ImGuiCol_Border]              = ImVec4(0.750f, 0.790f, 0.850f, 0.45f);
+    c[ImGuiCol_BorderShadow]        = ImVec4(0.000f, 0.000f, 0.000f, 0.00f);
+
+    // -- Title bars --
+    c[ImGuiCol_TitleBg]             = ImVec4(0.880f, 0.900f, 0.930f, 1.00f);
+    c[ImGuiCol_TitleBgActive]       = ImVec4(0.820f, 0.860f, 0.920f, 1.00f);
+    c[ImGuiCol_TitleBgCollapsed]    = ImVec4(0.900f, 0.915f, 0.940f, 0.75f);
+    c[ImGuiCol_MenuBarBg]           = ImVec4(0.920f, 0.930f, 0.950f, 1.00f);
+
+    // -- Tabs --
+    c[ImGuiCol_Tab]                 = ImVec4(0.880f, 0.900f, 0.930f, 1.00f);
+    c[ImGuiCol_TabHovered]          = ImVec4(0.300f, 0.560f, 0.850f, 0.60f);
+    c[ImGuiCol_TabActive]           = ImVec4(0.300f, 0.560f, 0.850f, 1.00f);
+    c[ImGuiCol_TabUnfocused]        = ImVec4(0.900f, 0.915f, 0.935f, 1.00f);
+    c[ImGuiCol_TabUnfocusedActive]  = ImVec4(0.700f, 0.790f, 0.900f, 1.00f);
+
+    // -- Headers --
+    c[ImGuiCol_Header]              = ImVec4(0.300f, 0.560f, 0.850f, 0.18f);
+    c[ImGuiCol_HeaderHovered]       = ImVec4(0.300f, 0.560f, 0.850f, 0.40f);
+    c[ImGuiCol_HeaderActive]        = ImVec4(0.300f, 0.560f, 0.850f, 0.60f);
+
+    // -- Buttons --
+    c[ImGuiCol_Button]              = ImVec4(0.840f, 0.860f, 0.900f, 1.00f);
+    c[ImGuiCol_ButtonHovered]       = ImVec4(0.300f, 0.560f, 0.850f, 0.75f);
+    c[ImGuiCol_ButtonActive]        = ImVec4(0.220f, 0.480f, 0.780f, 1.00f);
+
+    // -- Frames --
+    c[ImGuiCol_FrameBg]             = ImVec4(0.910f, 0.920f, 0.940f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]      = ImVec4(0.860f, 0.880f, 0.920f, 1.00f);
+    c[ImGuiCol_FrameBgActive]       = ImVec4(0.800f, 0.840f, 0.900f, 1.00f);
+
+    // -- Checkbox / slider --
+    c[ImGuiCol_CheckMark]           = ImVec4(0.200f, 0.480f, 0.820f, 1.00f);
+    c[ImGuiCol_SliderGrab]          = ImVec4(0.300f, 0.560f, 0.850f, 0.85f);
+    c[ImGuiCol_SliderGrabActive]    = ImVec4(0.200f, 0.480f, 0.820f, 1.00f);
+
+    // -- Scrollbar --
+    c[ImGuiCol_ScrollbarBg]         = ImVec4(0.940f, 0.945f, 0.955f, 0.80f);
+    c[ImGuiCol_ScrollbarGrab]       = ImVec4(0.750f, 0.780f, 0.820f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered]= ImVec4(0.650f, 0.690f, 0.750f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.550f, 0.590f, 0.660f, 1.00f);
+
+    // -- Separator --
+    c[ImGuiCol_Separator]           = ImVec4(0.700f, 0.750f, 0.820f, 0.40f);
+    c[ImGuiCol_SeparatorHovered]    = ImVec4(0.300f, 0.560f, 0.850f, 0.60f);
+    c[ImGuiCol_SeparatorActive]     = ImVec4(0.200f, 0.480f, 0.820f, 1.00f);
+
+    // -- Resize grip --
+    c[ImGuiCol_ResizeGrip]          = ImVec4(0.300f, 0.560f, 0.850f, 0.12f);
+    c[ImGuiCol_ResizeGripHovered]   = ImVec4(0.300f, 0.560f, 0.850f, 0.45f);
+    c[ImGuiCol_ResizeGripActive]    = ImVec4(0.200f, 0.480f, 0.820f, 0.85f);
+
+    // -- Docking --
+    c[ImGuiCol_DockingPreview]      = ImVec4(0.300f, 0.560f, 0.850f, 0.55f);
+    c[ImGuiCol_DockingEmptyBg]      = ImVec4(0.920f, 0.930f, 0.945f, 1.00f);
+
+    // -- Text --
+    c[ImGuiCol_Text]                = ImVec4(0.140f, 0.155f, 0.180f, 1.00f);
+    c[ImGuiCol_TextDisabled]        = ImVec4(0.500f, 0.530f, 0.580f, 1.00f);
+    c[ImGuiCol_TextSelectedBg]      = ImVec4(0.300f, 0.560f, 0.850f, 0.30f);
+
+    // -- Nav --
+    c[ImGuiCol_NavHighlight]        = ImVec4(0.300f, 0.560f, 0.850f, 0.80f);
+
+    // -- Style geometry --
+    style.WindowPadding     = ImVec2(10.0f, 10.0f);
+    style.FramePadding      = ImVec2(8.0f, 5.0f);
+    style.CellPadding       = ImVec2(4.0f, 3.0f);
+    style.ItemSpacing       = ImVec2(8.0f, 5.0f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.IndentSpacing     = 18.0f;
+    style.ScrollbarSize     = 12.0f;
+    style.GrabMinSize       = 10.0f;
+
+    style.WindowRounding    = 8.0f;
+    style.ChildRounding     = 5.0f;
+    style.FrameRounding     = 5.0f;
+    style.PopupRounding     = 6.0f;
+    style.ScrollbarRounding = 8.0f;
+    style.GrabRounding      = 4.0f;
+    style.TabRounding       = 5.0f;
+
+    style.WindowBorderSize  = 1.0f;
+    style.FrameBorderSize   = 0.0f;
+    style.PopupBorderSize   = 1.0f;
+    style.TabBorderSize     = 0.0f;
+
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+    style.ColorButtonPosition      = ImGuiDir_Right;
+}
+
+// ============================================================
+//  THEME 3: EMBER FORGE
+//  Deep volcanic dark with copper/orange/ember accents.
+//  Industrial warmth. Like building worlds at a blacksmith's
+//  workbench. Strong personality, high readability.
+// ============================================================
+static void ApplyThemeEmberForge(void) {
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImVec4* c = style.Colors;
+
+    // -- Base surfaces (volcanic dark with slight warm tint) --
+    c[ImGuiCol_WindowBg]            = ImVec4(0.110f, 0.090f, 0.085f, 1.00f);
+    c[ImGuiCol_ChildBg]             = ImVec4(0.135f, 0.110f, 0.100f, 1.00f);
+    c[ImGuiCol_PopupBg]             = ImVec4(0.140f, 0.115f, 0.105f, 0.98f);
+    c[ImGuiCol_Border]              = ImVec4(0.300f, 0.220f, 0.170f, 0.45f);
+    c[ImGuiCol_BorderShadow]        = ImVec4(0.000f, 0.000f, 0.000f, 0.00f);
+
+    // -- Title bars --
+    c[ImGuiCol_TitleBg]             = ImVec4(0.090f, 0.070f, 0.065f, 1.00f);
+    c[ImGuiCol_TitleBgActive]       = ImVec4(0.160f, 0.100f, 0.070f, 1.00f);
+    c[ImGuiCol_TitleBgCollapsed]    = ImVec4(0.090f, 0.070f, 0.065f, 0.75f);
+    c[ImGuiCol_MenuBarBg]           = ImVec4(0.130f, 0.105f, 0.095f, 1.00f);
+
+    // -- Tabs --
+    c[ImGuiCol_Tab]                 = ImVec4(0.160f, 0.130f, 0.115f, 1.00f);
+    c[ImGuiCol_TabHovered]          = ImVec4(0.850f, 0.420f, 0.120f, 0.60f);
+    c[ImGuiCol_TabActive]           = ImVec4(0.800f, 0.380f, 0.080f, 1.00f);
+    c[ImGuiCol_TabUnfocused]        = ImVec4(0.140f, 0.115f, 0.100f, 1.00f);
+    c[ImGuiCol_TabUnfocusedActive]  = ImVec4(0.480f, 0.260f, 0.100f, 1.00f);
+
+    // -- Headers --
+    c[ImGuiCol_Header]              = ImVec4(0.850f, 0.420f, 0.120f, 0.20f);
+    c[ImGuiCol_HeaderHovered]       = ImVec4(0.850f, 0.420f, 0.120f, 0.48f);
+    c[ImGuiCol_HeaderActive]        = ImVec4(0.850f, 0.420f, 0.120f, 0.70f);
+
+    // -- Buttons --
+    c[ImGuiCol_Button]              = ImVec4(0.200f, 0.160f, 0.140f, 1.00f);
+    c[ImGuiCol_ButtonHovered]       = ImVec4(0.800f, 0.380f, 0.080f, 0.80f);
+    c[ImGuiCol_ButtonActive]        = ImVec4(0.920f, 0.480f, 0.120f, 1.00f);
+
+    // -- Frames --
+    c[ImGuiCol_FrameBg]             = ImVec4(0.175f, 0.145f, 0.130f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]      = ImVec4(0.220f, 0.185f, 0.165f, 1.00f);
+    c[ImGuiCol_FrameBgActive]       = ImVec4(0.280f, 0.220f, 0.190f, 1.00f);
+
+    // -- Checkbox / slider --
+    c[ImGuiCol_CheckMark]           = ImVec4(0.950f, 0.520f, 0.140f, 1.00f);
+    c[ImGuiCol_SliderGrab]          = ImVec4(0.850f, 0.420f, 0.120f, 0.85f);
+    c[ImGuiCol_SliderGrabActive]    = ImVec4(0.950f, 0.520f, 0.140f, 1.00f);
+
+    // -- Scrollbar --
+    c[ImGuiCol_ScrollbarBg]         = ImVec4(0.100f, 0.080f, 0.075f, 0.80f);
+    c[ImGuiCol_ScrollbarGrab]       = ImVec4(0.340f, 0.250f, 0.190f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered]= ImVec4(0.450f, 0.330f, 0.240f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.560f, 0.400f, 0.280f, 1.00f);
+
+    // -- Separator --
+    c[ImGuiCol_Separator]           = ImVec4(0.400f, 0.260f, 0.140f, 0.45f);
+    c[ImGuiCol_SeparatorHovered]    = ImVec4(0.850f, 0.420f, 0.120f, 0.65f);
+    c[ImGuiCol_SeparatorActive]     = ImVec4(0.950f, 0.520f, 0.140f, 1.00f);
+
+    // -- Resize grip --
+    c[ImGuiCol_ResizeGrip]          = ImVec4(0.850f, 0.420f, 0.120f, 0.12f);
+    c[ImGuiCol_ResizeGripHovered]   = ImVec4(0.850f, 0.420f, 0.120f, 0.48f);
+    c[ImGuiCol_ResizeGripActive]    = ImVec4(0.950f, 0.520f, 0.140f, 0.88f);
+
+    // -- Docking --
+    c[ImGuiCol_DockingPreview]      = ImVec4(0.850f, 0.420f, 0.120f, 0.55f);
+    c[ImGuiCol_DockingEmptyBg]      = ImVec4(0.130f, 0.105f, 0.095f, 1.00f);
+
+    // -- Text --
+    c[ImGuiCol_Text]                = ImVec4(0.920f, 0.880f, 0.830f, 1.00f);
+    c[ImGuiCol_TextDisabled]        = ImVec4(0.540f, 0.480f, 0.420f, 1.00f);
+    c[ImGuiCol_TextSelectedBg]      = ImVec4(0.850f, 0.420f, 0.120f, 0.32f);
+
+    // -- Nav --
+    c[ImGuiCol_NavHighlight]        = ImVec4(0.950f, 0.520f, 0.140f, 0.80f);
+
+    // -- Style geometry (slightly more angular, industrial feel) --
+    style.WindowPadding     = ImVec2(10.0f, 10.0f);
+    style.FramePadding      = ImVec2(8.0f, 4.0f);
+    style.CellPadding       = ImVec2(4.0f, 3.0f);
+    style.ItemSpacing       = ImVec2(8.0f, 5.0f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.IndentSpacing     = 18.0f;
+    style.ScrollbarSize     = 12.0f;
+    style.GrabMinSize       = 10.0f;
+
+    style.WindowRounding    = 3.0f;
+    style.ChildRounding     = 2.0f;
+    style.FrameRounding     = 2.0f;
+    style.PopupRounding     = 3.0f;
+    style.ScrollbarRounding = 4.0f;
+    style.GrabRounding      = 2.0f;
+    style.TabRounding       = 2.0f;
+
+    style.WindowBorderSize  = 1.0f;
+    style.FrameBorderSize   = 0.0f;
+    style.PopupBorderSize   = 1.0f;
+    style.TabBorderSize     = 0.0f;
+
+    style.WindowMenuButtonPosition = ImGuiDir_None;
+    style.ColorButtonPosition      = ImGuiDir_Right;
+}
+
+void SetEditorTheme(enum EditorTheme theme) {
+    if (theme < 0 || theme >= Theme_COUNT) theme = Theme_MidnightStudio;
+    gCurrentTheme = theme;
+
+    switch (theme) {
+        case Theme_MidnightStudio: ApplyThemeMidnightStudio(); break;
+        case Theme_ArcticLight:    ApplyThemeArcticLight();     break;
+        case Theme_EmberForge:     ApplyThemeEmberForge();      break;
+        default:                   ApplyThemeMidnightStudio();  break;
+    }
+}
+
+enum EditorTheme GetEditorTheme(void) {
+    return gCurrentTheme;
+}
+
+void CycleEditorTheme(void) {
+    int next = ((int)gCurrentTheme + 1) % Theme_COUNT;
+    SetEditorTheme((enum EditorTheme)next);
+}
+
+// Legacy compatibility
+void ToggleEditorTheme(void) {
+    CycleEditorTheme();
+}
+
+int IsLightThemeActive(void) {
+    return gCurrentTheme == Theme_ArcticLight ? 1 : 0;
 }
 
 int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
@@ -98,7 +388,7 @@ int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     // Setup Dear ImGui style
-    ApplyEditorTheme(gUseLightTheme);
+    SetEditorTheme(Theme_MidnightStudio);
     io.ConfigDockingWithShift = 0;
     io.ConfigWindowsMoveFromTitleBarOnly = 1;
 
@@ -167,15 +457,6 @@ int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context) {
 
     LOG_SYSTEM("[ImGui] Initialization complete\n");
     return 1;
-}
-
-void ToggleEditorTheme(void) {
-    gUseLightTheme = !gUseLightTheme;
-    ApplyEditorTheme(gUseLightTheme);
-}
-
-int IsLightThemeActive(void) {
-    return gUseLightTheme;
 }
 
 void SaveEditorLayout(void) {

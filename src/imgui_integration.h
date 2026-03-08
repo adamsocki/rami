@@ -8,6 +8,14 @@
 // Forward declarations
 struct VulkanContext;
 
+// Editor theme identifiers
+enum EditorTheme {
+    Theme_MidnightStudio = 0,   // Dark with warm amber accents
+    Theme_ArcticLight    = 1,   // Clean bright with cool blue accents
+    Theme_EmberForge     = 2,   // Dark with warm orange/copper accents
+    Theme_COUNT
+};
+
 // ImGui initialization and cleanup
 int InitImGui(GLFWwindow* window, struct VulkanContext* vulkan_context);
 void CleanupImGui(void);
@@ -23,8 +31,16 @@ void RenderImGuiDrawData(VkCommandBuffer command_buffer);
 int ImGuiWantCaptureMouse(void);
 int ImGuiWantCaptureKeyboard(void);
 
+// Theme management
+void SetEditorTheme(enum EditorTheme theme);
+enum EditorTheme GetEditorTheme(void);
+void CycleEditorTheme(void);
+const char* GetEditorThemeName(enum EditorTheme theme);
+
+// Legacy compatibility
 void ToggleEditorTheme(void);
 int IsLightThemeActive(void);
+
 void SaveEditorLayout(void);
 void LoadEditorLayout(void);
 

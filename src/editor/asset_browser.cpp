@@ -365,17 +365,16 @@ void RenderAssetBrowserUI(void) {
     if (!g_asset_browser.show_browser) return;
 
     if (ImGui::Begin("Asset Browser", (bool*)&g_asset_browser.show_browser)) {
-        // Toolbar
+        // Compact toolbar row: Refresh + Type Filter
         if (ImGui::Button("Refresh")) {
             RefreshAssets();
         }
         ImGui::SameLine();
-        
-        // Type filter dropdown
+
         const char* type_names[] = { "All", "Models", "Textures", "Audio", "Levels" };
         int current_filter = (int)g_asset_browser.filter_type + 1;
         if (current_filter > 4) current_filter = 0;
-        
+
         ImGui::SetNextItemWidth(100);
         if (ImGui::Combo("##TypeFilter", &current_filter, type_names, 5)) {
             if (current_filter == 0) {
@@ -384,85 +383,97 @@ void RenderAssetBrowserUI(void) {
                 g_asset_browser.filter_type = (enum AssetType)(current_filter - 1);
             }
         }
-        
+
+        ImGui::SameLine();
+        struct AssetEntry* filtered_preview[MAX_ASSETS];
+        int filtered_count = GetFilteredAssets(filtered_preview, MAX_ASSETS);
+        ImGui::TextDisabled("(%d)", filtered_count);
+
         // Search box
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##Search", "Search...", g_asset_browser.search_filter, 64);
-        
-        ImGui::Separator();
-        
-        // Asset count
-        ImGui::Text("Assets: %d", g_asset_browser.asset_count);
-        
-        ImGui::Separator();
-        
+        ImGui::PushItemWidth(-1);
+        ImGui::InputTextWithHint("##Search", "Search assets...", g_asset_browser.search_filter, 64);
+        ImGui::PopItemWidth();
+
+        ImGui::Spacing();
+
+        // Placement mode banner (prominent when active)
+        if (g_asset_browser.placement_mode) {
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.45f, 0.15f, 0.30f));
+            ImGui::BeginChild("PlacementBanner", ImVec2(-1, 30), ImGuiChildFlags_Borders);
+            ImGui::Text("Click in scene to place");
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - 50);
+            if (ImGui::SmallButton("Cancel")) {
+                CancelAssetPlacement();
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+        }
+
         // Asset list
-        ImGui::BeginChild("AssetList", ImVec2(0, -50), true);
-        
+        float bottom_reserve = (g_asset_browser.selected_index >= 0) ? 34.0f : 4.0f;
+        ImGui::BeginChild("AssetList", ImVec2(0, -bottom_reserve), ImGuiChildFlags_Borders);
+
         struct AssetEntry* filtered[MAX_ASSETS];
-        int filtered_count = GetFilteredAssets(filtered, MAX_ASSETS);
-        
+        filtered_count = GetFilteredAssets(filtered, MAX_ASSETS);
+
         for (int i = 0; i < filtered_count; i++) {
             struct AssetEntry* asset = filtered[i];
-            
-            // Find the actual index in the main array
             int actual_index = (int)(asset - g_asset_browser.assets);
-            
-            // Icon based on type
+
+            // Type-colored icon
+            ImVec4 icon_color;
             const char* icon = "";
             switch (asset->type) {
-                case AssetType_Model: icon = "[M]"; break;
-                case AssetType_Texture: icon = "[T]"; break;
-                case AssetType_Audio: icon = "[A]"; break;
-                case AssetType_Level: icon = "[L]"; break;
-                default: icon = "[?]"; break;
+                case AssetType_Model:   icon = "[M]"; icon_color = ImVec4(0.4f, 0.75f, 1.0f, 1.0f); break;
+                case AssetType_Texture: icon = "[T]"; icon_color = ImVec4(0.4f, 1.0f, 0.5f, 1.0f);  break;
+                case AssetType_Audio:   icon = "[A]"; icon_color = ImVec4(1.0f, 0.75f, 0.4f, 1.0f);  break;
+                case AssetType_Level:   icon = "[L]"; icon_color = ImVec4(0.9f, 0.5f, 0.9f, 1.0f);   break;
+                default:                icon = "[?]"; icon_color = ImVec4(0.6f, 0.6f, 0.6f, 1.0f);   break;
             }
-            
+
+            ImGui::PushStyleColor(ImGuiCol_Text, icon_color);
+            ImGui::Text("%s", icon);
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine();
+
             char label[256];
-            snprintf(label, sizeof(label), "%s %s", icon, asset->name);
-            
+            snprintf(label, sizeof(label), "%s##%d", asset->name, actual_index);
+
             if (ImGui::Selectable(label, g_asset_browser.selected_index == actual_index)) {
                 g_asset_browser.selected_index = actual_index;
             }
-            
+
             // Double-click to place model
             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
                 if (asset->type == AssetType_Model) {
                     BeginAssetPlacement(actual_index);
                 }
             }
-            
-            // Tooltip with full path
+
+            // Tooltip
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
-                ImGui::Text("Path: %s", asset->path);
-                ImGui::Text("Type: %s", GetAssetTypeName(asset->type));
+                ImGui::TextDisabled("Path:");
+                ImGui::SameLine();
+                ImGui::Text("%s", asset->path);
+                ImGui::TextDisabled("Type:");
+                ImGui::SameLine();
+                ImGui::Text("%s", GetAssetTypeName(asset->type));
                 ImGui::EndTooltip();
             }
         }
-        
+
         ImGui::EndChild();
-        
-        ImGui::Separator();
-        
+
         // Selected asset actions
         if (g_asset_browser.selected_index >= 0) {
             struct AssetEntry* selected = GetAssetByIndex(g_asset_browser.selected_index);
-            if (selected) {
-                if (selected->type == AssetType_Model) {
-                    if (ImGui::Button("Place in Scene")) {
-                        BeginAssetPlacement(g_asset_browser.selected_index);
-                    }
+            if (selected && selected->type == AssetType_Model) {
+                if (ImGui::Button("Place in Scene", ImVec2(-1, 0))) {
+                    BeginAssetPlacement(g_asset_browser.selected_index);
                 }
-            }
-        }
-        
-        // Placement mode indicator
-        if (g_asset_browser.placement_mode) {
-            ImGui::TextColored(ImVec4(0, 1, 0, 1), "Click in scene to place");
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                CancelAssetPlacement();
             }
         }
     }

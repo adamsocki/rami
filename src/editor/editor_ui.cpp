@@ -901,89 +901,135 @@ void RenderEditorMenuBar(void) {
                 LoadEditorLayout();
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Toggle Light/Dark Theme", "Ctrl+T", IsLightThemeActive() != 0)) {
-                ToggleEditorTheme();
+            if (ImGui::BeginMenu("Theme")) {
+                enum EditorTheme current = GetEditorTheme();
+                for (int t = 0; t < Theme_COUNT; t++) {
+                    bool is_active = (current == (enum EditorTheme)t);
+                    if (ImGui::MenuItem(GetEditorThemeName((enum EditorTheme)t), NULL, is_active)) {
+                        SetEditorTheme((enum EditorTheme)t);
+                    }
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Cycle Theme", "Ctrl+T")) {
+                    CycleEditorTheme();
+                }
+                ImGui::EndMenu();
             }
             ImGui::EndMenu();
         }
         
-        // Show level name and modified indicator
+        // Show level name, modified indicator, and active theme
         ImGui::Separator();
         if (g_editor_state.level) {
             char title[128];
-            snprintf(title, sizeof(title), "  %s%s", 
+            snprintf(title, sizeof(title), "  %s%s",
                      g_editor_state.level->name,
                      g_editor_state.unsaved_changes ? "*" : "");
             ImGui::Text("%s", title);
+        }
+
+        // Right-aligned theme indicator
+        {
+            const char* theme_name = GetEditorThemeName(GetEditorTheme());
+            char theme_label[64];
+            snprintf(theme_label, sizeof(theme_label), "[%s]", theme_name);
+            float text_width = ImGui::CalcTextSize(theme_label).x;
+            float avail = ImGui::GetContentRegionAvail().x;
+            if (avail > text_width + 8.0f) {
+                ImGui::SameLine(ImGui::GetWindowWidth() - text_width - 12.0f);
+                ImGui::TextDisabled("%s", theme_label);
+            }
         }
         
         ImGui::EndMainMenuBar();
     }
 }
 
+// Helper for styled tool button
+static int RenderToolButton(const char* label, const char* shortcut, int is_active, float width) {
+    if (is_active) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    }
+
+    char full_label[64];
+    snprintf(full_label, sizeof(full_label), "%s  %s", label, shortcut);
+    int clicked = ImGui::Button(full_label, ImVec2(width, 0));
+
+    ImGui::PopStyleColor(3);
+    return clicked;
+}
+
 void RenderToolbar(void) {
     ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize;
-    
+
     if (ImGui::Begin("Toolbar", NULL, flags)) {
         UpdateScriptWatcher(&g_script_watcher);
-        // Tool buttons
-        bool selected = (g_editor_state.current_tool == Tool_Select);
-        if (ImGui::Selectable("Select (Q)", selected)) {
+
+        ImGui::TextDisabled("TOOLS");
+        ImGui::Spacing();
+
+        float btn_width = ImGui::GetContentRegionAvail().x;
+
+        if (RenderToolButton("Select", "(Q)", g_editor_state.current_tool == Tool_Select, btn_width)) {
             SetEditorTool(Tool_Select);
         }
-        
-        selected = (g_editor_state.current_tool == Tool_Move);
-        if (ImGui::Selectable("Move (W)", selected)) {
+        if (RenderToolButton("Move", "(W)", g_editor_state.current_tool == Tool_Move, btn_width)) {
             SetEditorTool(Tool_Move);
         }
-        
-        selected = (g_editor_state.current_tool == Tool_Rotate);
-        if (ImGui::Selectable("Rotate (E)", selected)) {
+        if (RenderToolButton("Rotate", "(E)", g_editor_state.current_tool == Tool_Rotate, btn_width)) {
             SetEditorTool(Tool_Rotate);
         }
-        
-        selected = (g_editor_state.current_tool == Tool_Scale);
-        if (ImGui::Selectable("Scale (R)", selected)) {
+        if (RenderToolButton("Scale", "(R)", g_editor_state.current_tool == Tool_Scale, btn_width)) {
             SetEditorTool(Tool_Scale);
         }
-        
+
+        ImGui::Spacing();
         ImGui::Separator();
-        
-        // Snap options
+        ImGui::Spacing();
+
+        ImGui::TextDisabled("SNAPPING");
+        ImGui::Spacing();
+
         ImGui::Checkbox("Snap to Grid", (bool*)&g_editor_state.snap_to_grid);
         if (g_editor_state.snap_to_grid) {
-            ImGui::SliderFloat("Grid Size", &g_editor_state.grid_size, 0.1f, 5.0f, "%.1f");
+            ImGui::PushItemWidth(-1);
+            ImGui::SliderFloat("##GridSize", &g_editor_state.grid_size, 0.1f, 5.0f, "%.1f");
+            ImGui::PopItemWidth();
         }
-        
+
+        ImGui::Spacing();
         ImGui::Separator();
-        
+        ImGui::Spacing();
+
+        ImGui::TextDisabled("SCRIPTS");
+        ImGui::Spacing();
+
         // Script reload section
         if (IsReloadRequired(&g_script_watcher)) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.0f, 0.0f));
-            ImGui::Text("Scripts Modified - Reload Required");
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.0f, 1.0f));
+            ImGui::TextWrapped("Scripts modified");
             ImGui::PopStyleColor();
-            
-            ImGui::SameLine();
         }
-        
-        if (ImGui::Button("Reload Scripts")) {
-            // Trigger build and reload
+
+        if (ImGui::Button("Reload Scripts", ImVec2(-1, 0))) {
             printf("Triggering script reload...\n");
-            
+
             int scan_result = ScanScriptsDirectory(&g_script_watcher);
             if (scan_result < 0) {
                 fprintf(stderr, "Script scan failed, reload canceled\n");
             } else {
-                // Build the game library
                 int build_ok = system("cmake --build build --target rami_game");
                 if (build_ok != 0) {
                     fprintf(stderr, "Build failed, reload canceled\n");
                 } else {
-                    // Request reload at a safe point in the main loop
                     extern int g_reload_requested;
                     g_reload_requested = 1;
-                    
-                    // Clear the reload flag
                     ClearReloadRequired(&g_script_watcher);
                 }
             }
@@ -996,14 +1042,16 @@ void RenderProjectExplorer(void) {
     if (ImGui::Begin("Project Explorer", &s_show_project_explorer)) {
         struct ProjectData* project = g_editor_state.project;
         if (!HasLoadedProject(project)) {
-            ImGui::Text("No project loaded");
+            ImGui::TextDisabled("No project loaded");
+            ImGui::Spacing();
+            ImGui::TextDisabled("Use File > New Project or Open Project");
             ImGui::End();
             return;
         }
 
-        ImGui::Text("Project: %s", project->name);
-        ImGui::Text("Root: %s", project->root_path);
-        ImGui::Separator();
+        ImGui::Text("%s", project->name);
+        ImGui::TextDisabled("%s", project->root_path);
+        ImGui::Spacing();
 
         if (ImGui::TreeNode("Levels")) {
             if (project->level_count <= 0) {
@@ -1161,36 +1209,39 @@ static void RenderEntityTreeNode(struct LevelData* level, struct LEEntityHandle 
 void RenderEntityListPanel(void) {
     if (ImGui::Begin("Entities", &s_show_entity_list)) {
         if (!g_editor_state.level) {
-            ImGui::Text("No level loaded");
+            ImGui::TextDisabled("No level loaded");
             ImGui::End();
             return;
         }
-        
-        // Filter
-        ImGui::InputText("Filter", g_editor_state.entity_filter, sizeof(g_editor_state.entity_filter));
-        
-        ImGui::Checkbox("Filter by Role", (bool*)&g_editor_state.filter_by_role);
+
+        // Search bar with hint
+        ImGui::PushItemWidth(-1);
+        ImGui::InputTextWithHint("##EntityFilter", "Search entities...", g_editor_state.entity_filter, sizeof(g_editor_state.entity_filter));
+        ImGui::PopItemWidth();
+
+        // Role filter inline
+        ImGui::Checkbox("Role Filter", (bool*)&g_editor_state.filter_by_role);
         if (g_editor_state.filter_by_role) {
+            ImGui::SameLine();
             const char* roles[] = { "Scene", "Prop", "Character", "System" };
             int current = (int)g_editor_state.role_filter;
-            if (ImGui::Combo("Role", &current, roles, 4)) {
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+            if (ImGui::Combo("##Role", &current, roles, 4)) {
                 g_editor_state.role_filter = (enum EntityRole)current;
             }
         }
-        
-        ImGui::Separator();
-        
-        // Entity count
-        int count = GetLEEntityCount(&g_editor_state.level->entity_table);
-        ImGui::Text("Entities: %d", count);
-        
-        ImGui::Separator();
 
-        // Drop zone for unparenting (drag entities here to make them root level)
-        ImGui::Text("Drop here to unparent:");
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.2f, 0.25f, 1.0f));
-        ImGui::Button("Root Level", ImVec2(-1, 30));
-        ImGui::PopStyleColor();
+        // Entity count + unparent drop zone in compact row
+        int count = GetLEEntityCount(&g_editor_state.level->entity_table);
+        ImGui::TextDisabled("%d entities", count);
+
+        ImGui::Spacing();
+
+        // Compact unparent drop zone
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+        ImGui::Button("Drop to Unparent", ImVec2(-1, 24));
+        ImGui::PopStyleColor(2);
         if (ImGui::BeginDragDropTarget()) {
             if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ENTITY_HANDLE")) {
                 struct LEEntityHandle child_handle = *(struct LEEntityHandle*)payload->Data;
@@ -1200,15 +1251,14 @@ void RenderEntityListPanel(void) {
             ImGui::EndDragDropTarget();
         }
 
-        ImGui::Separator();
+        ImGui::Spacing();
 
         // Hierarchical entity tree
-        if (ImGui::BeginChild("EntityList", ImVec2(0, 0), true)) {
-            // Render only root-level entities (those without parents)
+        if (ImGui::BeginChild("EntityList", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
             for (int i = 0; i < MAX_LE_ENTITIES; i++) {
                 struct LEEntity* entity = &g_editor_state.level->entity_table.entities[i];
                 if (entity->id == 0) continue;
-                if (entity->parent_index >= 0) continue;  // Skip children, they'll be rendered recursively
+                if (entity->parent_index >= 0) continue;
 
                 struct LEEntityHandle handle = MakeLEEntityHandle(entity->index, entity->generation);
                 RenderEntityTreeNode(g_editor_state.level, handle);
@@ -1222,27 +1272,31 @@ void RenderEntityListPanel(void) {
 void RenderPropertyPanel(void) {
     if (ImGui::Begin("Properties", &s_show_property_panel)) {
         if (!g_editor_state.level) {
-            ImGui::Text("No level loaded");
+            ImGui::TextDisabled("No level loaded");
             ImGui::End();
             return;
         }
-        
+
         if (g_editor_state.selected.index < 0) {
-            ImGui::Text("No entity selected");
+            ImGui::Spacing();
+            ImGui::TextDisabled("Select an entity to view properties");
             ImGui::End();
             return;
         }
-        
+
         struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
         if (!entity) {
-            ImGui::Text("Invalid selection");
+            ImGui::TextDisabled("Invalid selection");
             ImGui::End();
             return;
         }
-        
-        // Entity info
-        ImGui::Text("ID: %d", entity->id);
-        ImGui::Text("Role: %s", GetRoleName(entity->role));
+
+        // Entity header with role badge
+        ImGui::TextDisabled("ID %d", entity->id);
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", GetRoleName(entity->role));
         
         // Name edit
         char name_buf[ENTITY_NAME_LEN];
@@ -2270,33 +2324,26 @@ static void DrawVec3Label(const char* label, float x, float y, float z) {
     ImGui::PopStyleColor();
 }
 
-// Helper to draw a section card with background
-static bool BeginDebugSection(const char* title, bool default_open = true) {
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(30, 30, 35, 255));
+// Helper: get the theme's accent color for section headers
+static ImVec4 GetAccentColor(float alpha = 1.0f) {
+    ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive);
+    accent.w = alpha;
+    return accent;
+}
 
-    bool result = ImGui::CollapsingHeader(title, default_open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
-
+// Helper: render a debug section header using theme accent
+static void DrawSectionHeader(const char* text) {
+    ImVec4 accent = GetAccentColor();
+    ImGui::PushStyleColor(ImGuiCol_Text, accent);
+    ImGui::Text("%s", text);
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
-
-    return result;
+    ImGui::Separator();
+    ImGui::Spacing();
 }
 
 void RenderDebugPanel(void) {
     // Set minimum window size for readability
     ImGui::SetNextWindowSizeConstraints(ImVec2(320, 200), ImVec2(600, 1200));
-
-    // Push custom styles for the debug panel
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 12));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 6));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 4));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(22, 22, 26, 245));
-    ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(40, 40, 50, 255));
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(50, 60, 80, 255));
-    ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(60, 70, 90, 255));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(70, 85, 110, 255));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(80, 100, 130, 255));
 
     if (ImGui::Begin("Debug Panel", &s_show_debug_panel)) {
         // Use tabs for better organization
@@ -2306,12 +2353,7 @@ void RenderDebugPanel(void) {
             if (ImGui::BeginTabItem("Camera")) {
                 ImGui::Spacing();
 
-                // Editor Camera Section
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 200, 255, 255));
-                ImGui::Text("EDITOR CAMERA");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("EDITOR CAMERA");
 
                 float cam_pos[3];
                 GetCameraPosition(cam_pos);
@@ -2330,8 +2372,6 @@ void RenderDebugPanel(void) {
                 ImGui::Text("%.1f", g_camera_system.pitch);
 
                 ImGui::Spacing();
-                ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(60, 80, 120, 255));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(80, 100, 150, 255));
                 if (ImGui::Button("Reset Camera", ImVec2(-1, 28))) {
                     g_camera_system.editor_transform.position[0] = 0.0f;
                     g_camera_system.editor_transform.position[1] = 5.0f;
@@ -2339,17 +2379,11 @@ void RenderDebugPanel(void) {
                     g_camera_system.yaw = -90.0f;
                     g_camera_system.pitch = -20.0f;
                 }
-                ImGui::PopStyleColor(2);
 
                 ImGui::Spacing();
                 ImGui::Spacing();
 
-                // Level Camera Section
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 200, 100, 255));
-                ImGui::Text("LEVEL CAMERA");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("LEVEL CAMERA");
 
                 if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
                     struct LEEntity* cam_entity = GetLEEntity(&g_editor_state.level->entity_table, g_camera_system.active_camera);
@@ -2363,9 +2397,7 @@ void RenderDebugPanel(void) {
                         }
                     }
                 } else {
-                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 150, 150, 255));
-                    ImGui::Text("No active level camera");
-                    ImGui::PopStyleColor();
+                    ImGui::TextDisabled("No active level camera");
                 }
 
                 ImGui::Spacing();
@@ -2376,8 +2408,6 @@ void RenderDebugPanel(void) {
                 }
 
                 if (g_camera_system.active_camera.index >= 0 && g_editor_state.level) {
-                    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(80, 100, 60, 255));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(100, 130, 80, 255));
                     if (ImGui::Button("Go To Level Camera", ImVec2(-1, 28))) {
                         struct TransformComponent* cam_transform = GetLETransform(&g_editor_state.level->entity_table,
                                                                                   &g_editor_state.level->components,
@@ -2388,7 +2418,6 @@ void RenderDebugPanel(void) {
                             g_camera_system.editor_transform.position[2] = cam_transform->position[2];
                         }
                     }
-                    ImGui::PopStyleColor(2);
                 }
 
                 ImGui::EndTabItem();
@@ -2403,46 +2432,30 @@ void RenderDebugPanel(void) {
                     int render_count = g_editor_state.level->components.render_count;
 
                     // Stats bar
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(35, 40, 50, 255));
-                    ImGui::BeginChild("EntityStats", ImVec2(-1, 50), true, ImGuiWindowFlags_NoScrollbar);
+                    ImGui::BeginChild("EntityStats", ImVec2(-1, 50), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
 
                     ImGui::Columns(2, "stats_cols", false);
                     ImGui::TextDisabled("Total Entities");
-                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 200, 255, 255));
                     ImGui::Text("%d", total_count);
-                    ImGui::PopStyleColor();
 
                     ImGui::NextColumn();
                     ImGui::TextDisabled("With Renderer");
-                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 255, 150, 255));
                     ImGui::Text("%d", render_count);
-                    ImGui::PopStyleColor();
                     ImGui::Columns(1);
 
                     ImGui::EndChild();
-                    ImGui::PopStyleColor();
 
                     ImGui::Spacing();
 
                     // Selected entity info
                     if (g_editor_state.selected.index >= 0) {
-                        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 220, 100, 255));
-                        ImGui::Text("SELECTED ENTITY");
-                        ImGui::PopStyleColor();
-                        ImGui::Separator();
-                        ImGui::Spacing();
+                        DrawSectionHeader("SELECTED ENTITY");
 
                         struct LEEntity* entity = GetLEEntity(&g_editor_state.level->entity_table, g_editor_state.selected);
                         if (entity) {
-                            // Entity header with name
-                            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
                             ImGui::Text("%s", entity->name);
-                            ImGui::PopStyleColor();
-
                             ImGui::SameLine();
-                            ImGui::PushStyleColor(ImGuiCol_Text, entity->active ? IM_COL32(100, 255, 100, 255) : IM_COL32(255, 100, 100, 255));
-                            ImGui::Text("[%s]", entity->active ? "Active" : "Inactive");
-                            ImGui::PopStyleColor();
+                            ImGui::TextDisabled("[%s]", entity->active ? "Active" : "Inactive");
 
                             ImGui::TextDisabled("ID: %d  Gen: %d  Role: %s", entity->id, entity->generation, GetRoleName(entity->role));
 
@@ -2453,8 +2466,7 @@ void RenderDebugPanel(void) {
                                                                                   &g_editor_state.level->components,
                                                                                   g_editor_state.selected);
                             if (transform) {
-                                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(40, 45, 55, 255));
-                                ImGui::BeginChild("TransformInfo", ImVec2(-1, 70), true);
+                                ImGui::BeginChild("TransformInfo", ImVec2(-1, 70), ImGuiChildFlags_Borders);
 
                                 DrawVec3Label("Pos:", transform->position[0], transform->position[1], transform->position[2]);
                                 DrawVec3Label("Rot:", transform->rotation[0] * 57.2957795f,
@@ -2463,7 +2475,6 @@ void RenderDebugPanel(void) {
                                 DrawVec3Label("Scale:", transform->scale[0], transform->scale[1], transform->scale[2]);
 
                                 ImGui::EndChild();
-                                ImGui::PopStyleColor();
                             }
 
                             // Render component info
@@ -2472,12 +2483,10 @@ void RenderDebugPanel(void) {
                                                                            g_editor_state.selected);
                             if (render) {
                                 ImGui::Spacing();
-                                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(45, 40, 50, 255));
-                                ImGui::BeginChild("RenderInfo", ImVec2(-1, 60), true);
+                                ImGui::BeginChild("RenderInfo", ImVec2(-1, 60), ImGuiChildFlags_Borders);
 
-                                DrawValueLabel("Visible:", render->visible ? "Yes" : "No",
-                                              render->visible ? IM_COL32(100, 255, 100, 255) : IM_COL32(255, 100, 100, 255));
-                                DrawValueLabel("Model:", render->model_path[0] ? render->model_path : "(none)", IM_COL32(180, 180, 200, 255));
+                                DrawValueLabel("Visible:", render->visible ? "Yes" : "No");
+                                DrawValueLabel("Model:", render->model_path[0] ? render->model_path : "(none)");
 
                                 ImGui::TextDisabled("Mesh: %d  Color:", render->mesh_index);
                                 ImGui::SameLine();
@@ -2485,12 +2494,9 @@ void RenderDebugPanel(void) {
                                 ImGui::ColorButton("##color", col, ImGuiColorEditFlags_NoTooltip, ImVec2(16, 16));
 
                                 ImGui::EndChild();
-                                ImGui::PopStyleColor();
                             }
 
                             ImGui::Spacing();
-                            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(80, 120, 80, 255));
-                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(100, 150, 100, 255));
                             if (ImGui::Button("Jump to Selected", ImVec2(-1, 28))) {
                                 struct TransformComponent* t = GetLETransform(&g_editor_state.level->entity_table,
                                                                               &g_editor_state.level->components,
@@ -2501,17 +2507,12 @@ void RenderDebugPanel(void) {
                                     g_camera_system.editor_transform.position[2] = t->position[2] + 5.0f;
                                 }
                             }
-                            ImGui::PopStyleColor(2);
                         }
                     } else {
-                        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 150, 150, 255));
-                        ImGui::Text("No entity selected");
-                        ImGui::PopStyleColor();
+                        ImGui::TextDisabled("No entity selected");
                     }
                 } else {
-                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 150, 100, 255));
-                    ImGui::Text("No level loaded");
-                    ImGui::PopStyleColor();
+                    ImGui::TextDisabled("No level loaded");
                 }
 
                 ImGui::EndTabItem();
@@ -2522,14 +2523,9 @@ void RenderDebugPanel(void) {
                 ImGui::Spacing();
 
                 // Stats section
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 220, 255, 255));
-                ImGui::Text("RENDER STATS");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("RENDER STATS");
 
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(35, 40, 50, 255));
-                ImGui::BeginChild("RenderStats", ImVec2(-1, 80), true);
+                ImGui::BeginChild("RenderStats", ImVec2(-1, 80), ImGuiChildFlags_Borders);
 
                 uint32_t instance_count = GetInstanceCount();
                 struct VulkanContext* vk = GetVulkanContext();
@@ -2537,40 +2533,26 @@ void RenderDebugPanel(void) {
                 ImGui::Columns(2, "render_stats_cols", false);
 
                 ImGui::TextDisabled("Instances");
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 200, 100, 255));
                 ImGui::Text("%u", instance_count);
-                ImGui::PopStyleColor();
 
                 ImGui::TextDisabled("Meshes");
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(100, 200, 255, 255));
                 ImGui::Text("%u", vk ? vk->mesh_count : 0);
-                ImGui::PopStyleColor();
 
                 ImGui::NextColumn();
 
                 ImGui::TextDisabled("Materials");
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 150, 255, 255));
                 ImGui::Text("%u", vk ? vk->material_count : 0);
-                ImGui::PopStyleColor();
 
                 ImGui::TextDisabled("Textures");
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 255, 200, 255));
                 ImGui::Text("%u", vk ? vk->texture_count : 0);
-                ImGui::PopStyleColor();
 
                 ImGui::Columns(1);
                 ImGui::EndChild();
-                ImGui::PopStyleColor();
 
                 ImGui::Spacing();
                 ImGui::Spacing();
 
-                // IBL Controls
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 180, 100, 255));
-                ImGui::Text("LIGHTING (IBL)");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("LIGHTING (IBL)");
 
                 int ibl_enabled = g_light_system.ibl_intensity > 0.5f;
                 if (ImGui::Checkbox("Enable IBL", (bool*)&ibl_enabled)) {
@@ -2599,11 +2581,7 @@ void RenderDebugPanel(void) {
             if (ImGui::BeginTabItem("Visuals")) {
                 ImGui::Spacing();
 
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 255, 200, 255));
-                ImGui::Text("DEBUG OVERLAYS");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("DEBUG OVERLAYS");
 
                 // Toggle buttons with colored indicators
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 6));
@@ -2644,11 +2622,7 @@ void RenderDebugPanel(void) {
                 ImGui::Spacing();
 
                 // Grid settings
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(200, 200, 255, 255));
-                ImGui::Text("GRID SETTINGS");
-                ImGui::PopStyleColor();
-                ImGui::Separator();
-                ImGui::Spacing();
+                DrawSectionHeader("GRID SETTINGS");
 
                 ImGui::PushItemWidth(-1);
                 ImGui::TextDisabled("Grid Size");
@@ -2665,8 +2639,4 @@ void RenderDebugPanel(void) {
         }
     }
     ImGui::End();
-
-    // Pop all custom styles
-    ImGui::PopStyleColor(6);
-    ImGui::PopStyleVar(3);
 }
