@@ -592,7 +592,7 @@ void UpdateAllDirtyTransforms(struct LevelData* level) {
     if (!level) return;
 
     // Update all entities with dirty hierarchy components
-    for (int i = 0; i < level->components.hierarchy_count; i++) {
+    for (int i = 0; i < (int)level->components.hierarchies.count; i++) {
         struct HierarchyComponent* hier = &level->components.hierarchies[i];
         if (hier->dirty) {
             // Find entity with this hierarchy component

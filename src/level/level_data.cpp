@@ -5,18 +5,21 @@
 
 void InitLevelData(struct LevelData* level) {
     if (!level) return;
-    
+
+    // Free any existing component array heap allocations before zeroing
+    FreeComponentArrays(&level->components);
+
     memset(level, 0, sizeof(struct LevelData));
-    
+
     strcpy(level->name, "Untitled Level");
     strcpy(level->id, "untitled");
     level->version = LEVEL_VERSION;
     level->mode = LevelMode_3D;
     level->modified = 0;
-    
+
     InitLEEntityTable(&level->entity_table);
     InitComponentArrays(&level->components);
-    
+
     LOG_SYSTEM("Level data initialized\n");
 }
 

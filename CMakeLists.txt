@@ -104,7 +104,7 @@ set(SCRIPT_GAME_SOURCES
 set(EDITOR_SOURCES
     src/editor/editor_state.cpp
     src/editor/editor_ui.cpp
-    src/editor/camera_preview_manager.c
+    src/editor/camera_preview_manager.cpp
     src/editor/camera_preview_ui.cpp
     src/editor/camera_rig_editor.cpp
     src/editor/asset_browser.cpp

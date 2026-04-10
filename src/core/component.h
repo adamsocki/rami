@@ -4,6 +4,10 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
+#include "my_memory.h"
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -67,28 +71,6 @@ struct LERenderComponent {
     int receive_shadows;
 };
 
-struct InstanceTransform {
-    float position[3];
-    float rotation[3];     // Euler angles in radians
-    float scale[3];
-};
-
-struct InstancedMeshComponent {
-    struct ComponentHeader header;
-    char model_path[256];
-    int mesh_index;
-    int material_index;
-    float base_color[4];
-
-    struct InstanceTransform* transforms;  // Dynamic array
-    int transform_count;
-    int transform_capacity;
-
-    int visible;
-    int cast_shadows;
-    int receive_shadows;
-};
-
 // Collider types
 enum ColliderType {
     Collider_Box,
@@ -125,17 +107,6 @@ enum CameraMode {
     CameraMode_Fixed
 };
 
-enum CameraModuleType {
-    Module_SmoothMovement = 0,
-    Module_SpringDamper,
-    Module_CollisionAvoidance,
-    Module_OrbitalMovement,
-    Module_FollowTarget,
-    Module_InputProcessing,
-    Module_Constraints,
-    Module_Count
-};
-
 // Camera component
 struct CameraComponent {
     struct ComponentHeader header;
@@ -144,11 +115,9 @@ struct CameraComponent {
     float near_plane;
     float far_plane;
     int is_active;         // Only one camera active at a time
-    float viewOffset[3];
-    float lookAtOffset[3];
     
-    // Legacy mode-specific data (deprecated; will move to modules)
-    struct {
+    // Mode-specific data
+    union {
         struct {
             float movement_speed;
             float mouse_sensitivity;
@@ -168,20 +137,6 @@ struct CameraComponent {
             float look_at[3];
         } fixed;
     } mode_data;
-};
-
-// Camera rig component
-struct CameraRigComponent {
-    struct ComponentHeader header;
-    unsigned int activeModules;
-    float targetPosition[3];
-    float targetRotation[3];
-    float actualPosition[3];
-    float actualRotation[3];
-    float velocity[3];
-    float angularVelocity[3];
-    void* moduleData[Module_Count];
-    int updatePriority;
 };
 
 // Script instance - represents a single script attachment
@@ -235,6 +190,62 @@ struct LightComponent {
     int enabled;
 };
 
+// InstancedMesh component
+struct InstanceTransform {
+    float position[3];
+    float rotation[3];
+    float scale[3];
+};
+
+struct InstancedMeshComponent {
+    struct ComponentHeader header;
+    char model_path[256];
+    int mesh_index;
+    int material_index;
+    float base_color[4];
+    struct InstanceTransform* transforms;  // Dynamic array
+    int transform_count;
+    int transform_capacity;
+    int visible;
+    int cast_shadows;
+    int receive_shadows;
+};
+
+// Camera rig component
+enum CameraModuleType {
+    Module_SmoothMovement = 0,
+    Module_SpringDamper,
+    Module_CollisionAvoidance,
+    Module_OrbitalMovement,
+    Module_FollowTarget,
+    Module_InputProcessing,
+    Module_Constraints,
+    Module_Count
+};
+
+struct CameraRigComponent {
+    struct ComponentHeader header;
+    unsigned int activeModules;
+    float targetPosition[3];
+    float targetRotation[3];
+    float actualPosition[3];
+    float actualRotation[3];
+    float velocity[3];
+    float angularVelocity[3];
+    void* moduleData[Module_Count];
+    int updatePriority;
+};
+
+// Hierarchy component — caches world transforms
+struct HierarchyComponent {
+    struct ComponentHeader header;
+    float world_matrix[16];
+    float world_position[3];
+    float world_rotation[3];
+    float world_scale[3];
+    int dirty;
+};
+
 // Spawn point component
 struct SpawnPointComponent {
     struct ComponentHeader header;
@@ -250,64 +261,40 @@ struct TransitionComponent {
     int requires_input;    // Needs player action to trigger
 };
 
-// Hierarchy component - caches world transforms
-struct HierarchyComponent {
-    struct ComponentHeader header;
-    float world_matrix[16];         // Cached 4x4 world transform
-    float world_position[3];        // Decomposed for convenience
-    float world_rotation[3];
-    float world_scale[3];
-    int dirty;                      // Needs recomputation
-};
-
-// SOA component arrays
+// SOA component arrays - uses dynamic MArray (C++ only)
+#ifdef __cplusplus
 struct ComponentArrays {
-    struct TransformComponent transforms[MAX_ENTITIES];
-    struct LERenderComponent renders[MAX_ENTITIES];
-    struct InstancedMeshComponent instanced_meshes[MAX_ENTITIES];
-    struct ScriptComponent scripts[MAX_ENTITIES];
-    struct ColliderComponent colliders[MAX_ENTITIES];
-    struct LightComponent lights[MAX_ENTITIES];
-    struct CameraComponent cameras[MAX_SCENE_ENTITIES];
-    struct CameraRigComponent cameraRigs[MAX_SCENE_ENTITIES];
-    struct GravityComponent gravity;         // Singleton
-    struct BackgroundComponent background;   // Singleton
-    struct SpawnPointComponent spawn_points[MAX_SCENE_ENTITIES];
-    struct TransitionComponent transitions[MAX_SCENE_ENTITIES];
-    struct HierarchyComponent hierarchies[MAX_ENTITIES];
-
-    int transform_count;
-    int render_count;
-    int instanced_mesh_count;
-    int script_count;
-    int collider_count;
-    int light_count;
-    int camera_count;
-    int cameraRigCount;
-    int spawn_point_count;
-    int transition_count;
-    int hierarchy_count;
+    MArray<TransformComponent>      transforms;
+    MArray<LERenderComponent>       renders;
+    MArray<InstancedMeshComponent>  instanced_meshes;
+    MArray<ScriptComponent>         scripts;
+    MArray<ColliderComponent>       colliders;
+    MArray<LightComponent>          lights;
+    MArray<CameraComponent>         cameras;
+    MArray<CameraRigComponent>      cameraRigs;
+    MArray<SpawnPointComponent>     spawn_points;
+    MArray<TransitionComponent>     transitions;
+    MArray<HierarchyComponent>      hierarchies;
+    GravityComponent    gravity;    // singleton
+    BackgroundComponent background; // singleton
 };
+#endif
 
 // Component array management
 void InitComponentArrays(struct ComponentArrays* arrays);
 void ClearComponentArrays(struct ComponentArrays* arrays);
+void FreeComponentArrays(struct ComponentArrays* arrays);
 
 // Component creation helpers
 void InitTransformComponent(struct TransformComponent* comp);
 void InitRenderComponent(struct LERenderComponent* comp);
 void InitInstancedMeshComponent(struct InstancedMeshComponent* comp);
+void InitCameraRigComponent(struct CameraRigComponent* comp);
+void InitHierarchyComponent(struct HierarchyComponent* comp);
 void InitScriptComponent(struct ScriptComponent* comp);
 void InitColliderComponent(struct ColliderComponent* comp, enum ColliderType type);
 void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode);
-void InitCameraRigComponent(struct CameraRigComponent* comp);
 void InitLightComponent(struct LightComponent* comp);
-void InitHierarchyComponent(struct HierarchyComponent* comp);
-
-// Instanced mesh transform management helpers
-struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp);
-void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index);
-void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp);
 
 // Script instance management helpers
 struct ScriptInstance* AddScriptInstance(struct ScriptComponent* comp, const char* script_name);
@@ -315,7 +302,12 @@ void RemoveScriptInstance(struct ScriptComponent* comp, int index);
 void FreeScriptInstances(struct ScriptComponent* comp);
 struct ScriptInstance* FindScriptInstance(struct ScriptComponent* comp, const char* script_name);
 
-// Get component index (returns -1 if array full)
+// Instanced mesh transform management
+struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp);
+void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index);
+void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp);
+
+// Allocate component slot (returns index, -1 on failure)
 int AllocateTransform(struct ComponentArrays* arrays);
 int AllocateRender(struct ComponentArrays* arrays);
 int AllocateInstancedMesh(struct ComponentArrays* arrays);

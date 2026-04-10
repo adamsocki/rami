@@ -5,12 +5,25 @@
 #include <string.h>
 #include <cstdlib>
 
+void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp);
+
 void InitComponentArrays(struct ComponentArrays* arrays) {
     if (!arrays) return;
-    
-    memset(arrays, 0, sizeof(struct ComponentArrays));
-    
+
+    arrays->transforms       = MakeMArray<TransformComponent>(64);
+    arrays->renders          = MakeMArray<LERenderComponent>(64);
+    arrays->instanced_meshes = MakeMArray<InstancedMeshComponent>(16);
+    arrays->scripts          = MakeMArray<ScriptComponent>(64);
+    arrays->colliders        = MakeMArray<ColliderComponent>(64);
+    arrays->lights           = MakeMArray<LightComponent>(64);
+    arrays->cameras          = MakeMArray<CameraComponent>(16);
+    arrays->cameraRigs       = MakeMArray<CameraRigComponent>(16);
+    arrays->spawn_points     = MakeMArray<SpawnPointComponent>(16);
+    arrays->transitions      = MakeMArray<TransitionComponent>(16);
+    arrays->hierarchies      = MakeMArray<HierarchyComponent>(64);
+
     // Initialize singleton components
+    memset(&arrays->gravity, 0, sizeof(arrays->gravity));
     arrays->gravity.header.type = Component_Gravity;
     arrays->gravity.header.category = Category_Physics;
     arrays->gravity.header.enabled = 1;
@@ -18,7 +31,8 @@ void InitComponentArrays(struct ComponentArrays* arrays) {
     arrays->gravity.direction[1] = -1.0f;
     arrays->gravity.direction[2] = 0.0f;
     arrays->gravity.strength = 9.81f;
-    
+
+    memset(&arrays->background, 0, sizeof(arrays->background));
     arrays->background.header.type = Component_Background;
     arrays->background.header.category = Category_Rendering;
     arrays->background.header.enabled = 1;
@@ -26,30 +40,49 @@ void InitComponentArrays(struct ComponentArrays* arrays) {
     arrays->background.color[1] = 0.1f;
     arrays->background.color[2] = 0.2f;
     arrays->background.use_skybox = 0;
-    
+
     LOG_SYSTEM("Component arrays initialized\n");
 }
 
 void ClearComponentArrays(struct ComponentArrays* arrays) {
     if (!arrays) return;
 
-    for (int i = 0; i < arrays->instanced_mesh_count; i++) {
-        FreeInstancedMeshInstances(&arrays->instanced_meshes[i]);
-    }
-
-    arrays->transform_count = 0;
-    arrays->render_count = 0;
-    arrays->instanced_mesh_count = 0;
-    arrays->script_count = 0;
-    arrays->collider_count = 0;
-    arrays->light_count = 0;
-    arrays->camera_count = 0;
-    arrays->cameraRigCount = 0;
-    arrays->spawn_point_count = 0;
-    arrays->transition_count = 0;
-    arrays->hierarchy_count = 0;
+    arrays->transforms.count       = 0;
+    arrays->renders.count          = 0;
+    arrays->instanced_meshes.count = 0;
+    arrays->scripts.count          = 0;
+    arrays->colliders.count        = 0;
+    arrays->lights.count           = 0;
+    arrays->cameras.count          = 0;
+    arrays->cameraRigs.count       = 0;
+    arrays->spawn_points.count     = 0;
+    arrays->transitions.count      = 0;
+    arrays->hierarchies.count      = 0;
 
     LOG_SYSTEM("Component arrays cleared\n");
+}
+
+void FreeComponentArrays(struct ComponentArrays* arrays) {
+    if (!arrays) return;
+
+    for (uint32 i = 0; i < arrays->instanced_meshes.count; i++) {
+        FreeInstancedMeshInstances(&arrays->instanced_meshes.data[i]);
+    }
+    free(arrays->transforms.data);
+    free(arrays->renders.data);
+    free(arrays->instanced_meshes.data);
+    free(arrays->scripts.data);
+    free(arrays->colliders.data);
+    free(arrays->lights.data);
+    free(arrays->cameras.data);
+    free(arrays->cameraRigs.data);
+    free(arrays->spawn_points.data);
+    free(arrays->transitions.data);
+    free(arrays->hierarchies.data);
+
+    // Zero so that dangling pointers are caught
+    memset(arrays, 0, sizeof(struct ComponentArrays));
+    // Restore singletons header state is lost, but that's intentional for a free
 }
 
 void InitTransformComponent(struct TransformComponent* comp) {
@@ -90,77 +123,6 @@ void InitRenderComponent(struct LERenderComponent* comp) {
     comp->visible = 1;
     comp->cast_shadows = 1;
     comp->receive_shadows = 1;
-}
-
-void InitInstancedMeshComponent(struct InstancedMeshComponent* comp) {
-    if (!comp) return;
-
-    memset(comp, 0, sizeof(struct InstancedMeshComponent));
-    comp->header.type = Component_InstancedMesh;
-    comp->header.category = Category_Rendering;
-    comp->header.enabled = 1;
-
-    comp->mesh_index = -1;
-    comp->material_index = -1;
-    comp->base_color[0] = 1.0f;
-    comp->base_color[1] = 1.0f;
-    comp->base_color[2] = 1.0f;
-    comp->base_color[3] = 1.0f;
-
-    comp->transforms = NULL;
-    comp->transform_count = 0;
-    comp->transform_capacity = 0;
-
-    comp->visible = 1;
-    comp->cast_shadows = 1;
-    comp->receive_shadows = 1;
-}
-
-struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp) {
-    if (!comp) return NULL;
-
-    if (comp->transform_count >= comp->transform_capacity) {
-        int new_capacity = comp->transform_capacity == 0 ? 16 : comp->transform_capacity * 2;
-        struct InstanceTransform* new_transforms = (struct InstanceTransform*)realloc(
-            comp->transforms, new_capacity * sizeof(struct InstanceTransform)
-        );
-        if (!new_transforms) {
-            LOG_ERROR("Failed to allocate instanced mesh transforms\n");
-            return NULL;
-        }
-        comp->transforms = new_transforms;
-        comp->transform_capacity = new_capacity;
-    }
-
-    struct InstanceTransform* transform = &comp->transforms[comp->transform_count];
-    memset(transform, 0, sizeof(struct InstanceTransform));
-    transform->scale[0] = 1.0f;
-    transform->scale[1] = 1.0f;
-    transform->scale[2] = 1.0f;
-    comp->transform_count++;
-    return transform;
-}
-
-void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index) {
-    if (!comp || index < 0 || index >= comp->transform_count) return;
-    if (!comp->transforms) return;
-
-    int move_count = comp->transform_count - index - 1;
-    if (move_count > 0) {
-        memmove(&comp->transforms[index], &comp->transforms[index + 1],
-                (size_t)move_count * sizeof(struct InstanceTransform));
-    }
-    comp->transform_count--;
-}
-
-void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp) {
-    if (!comp) return;
-    if (comp->transforms) {
-        free(comp->transforms);
-        comp->transforms = NULL;
-    }
-    comp->transform_count = 0;
-    comp->transform_capacity = 0;
 }
 
 void InitScriptComponent(struct ScriptComponent* comp) {
@@ -343,16 +305,6 @@ void InitCameraComponent(struct CameraComponent* comp, enum CameraMode mode) {
     }
 }
 
-void InitCameraRigComponent(struct CameraRigComponent* comp) {
-    if (!comp) return;
-
-    memset(comp, 0, sizeof(struct CameraRigComponent));
-    comp->header.type = Component_CameraRig;
-    comp->header.category = Category_Rendering;
-    comp->header.enabled = 1;
-    comp->updatePriority = 50;
-}
-
 void InitLightComponent(struct LightComponent* comp) {
     if (!comp) return;
 
@@ -374,134 +326,172 @@ void InitLightComponent(struct LightComponent* comp) {
 }
 
 int AllocateTransform(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->transform_count >= MAX_ENTITIES) return -1;
-    
-    int index = arrays->transform_count;
-    InitTransformComponent(&arrays->transforms[index]);
-    arrays->transform_count++;
-    return index;
+    if (!arrays) return -1;
+    TransformComponent comp = {};
+    InitTransformComponent(&comp);
+    if (!PushBackGrow(&arrays->transforms, comp)) return -1;
+    return (int)arrays->transforms.count - 1;
 }
 
 int AllocateRender(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->render_count >= MAX_ENTITIES) return -1;
-    
-    int index = arrays->render_count;
-    InitRenderComponent(&arrays->renders[index]);
-    arrays->render_count++;
-    return index;
-}
-
-int AllocateInstancedMesh(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->instanced_mesh_count >= MAX_ENTITIES) return -1;
-
-    int index = arrays->instanced_mesh_count;
-    InitInstancedMeshComponent(&arrays->instanced_meshes[index]);
-    arrays->instanced_mesh_count++;
-    return index;
+    if (!arrays) return -1;
+    LERenderComponent comp = {};
+    InitRenderComponent(&comp);
+    if (!PushBackGrow(&arrays->renders, comp)) return -1;
+    return (int)arrays->renders.count - 1;
 }
 
 int AllocateScript(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->script_count >= MAX_ENTITIES) return -1;
-    
-    int index = arrays->script_count;
-    InitScriptComponent(&arrays->scripts[index]);
-    arrays->script_count++;
-    return index;
+    if (!arrays) return -1;
+    ScriptComponent comp = {};
+    InitScriptComponent(&comp);
+    if (!PushBackGrow(&arrays->scripts, comp)) return -1;
+    return (int)arrays->scripts.count - 1;
 }
 
 int AllocateCollider(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->collider_count >= MAX_ENTITIES) return -1;
-    
-    int index = arrays->collider_count;
-    InitColliderComponent(&arrays->colliders[index], Collider_Box);
-    arrays->collider_count++;
-    return index;
+    if (!arrays) return -1;
+    ColliderComponent comp = {};
+    InitColliderComponent(&comp, Collider_Box);
+    if (!PushBackGrow(&arrays->colliders, comp)) return -1;
+    return (int)arrays->colliders.count - 1;
 }
 
 int AllocateLight(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->light_count >= MAX_ENTITIES) return -1;
-
-    int index = arrays->light_count;
-    InitLightComponent(&arrays->lights[index]);
-    arrays->light_count++;
-    return index;
+    if (!arrays) return -1;
+    LightComponent comp = {};
+    InitLightComponent(&comp);
+    if (!PushBackGrow(&arrays->lights, comp)) return -1;
+    return (int)arrays->lights.count - 1;
 }
 
 int AllocateCamera(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->camera_count >= MAX_SCENE_ENTITIES) return -1;
-    
-    int index = arrays->camera_count;
-    InitCameraComponent(&arrays->cameras[index], CameraMode_Free);
-    arrays->camera_count++;
-    return index;
-}
-
-int AllocateCameraRig(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->cameraRigCount >= MAX_SCENE_ENTITIES) return -1;
-
-    int index = arrays->cameraRigCount;
-    InitCameraRigComponent(&arrays->cameraRigs[index]);
-    arrays->cameraRigCount++;
-    return index;
+    if (!arrays) return -1;
+    CameraComponent comp = {};
+    InitCameraComponent(&comp, CameraMode_Free);
+    if (!PushBackGrow(&arrays->cameras, comp)) return -1;
+    return (int)arrays->cameras.count - 1;
 }
 
 int AllocateSpawnPoint(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->spawn_point_count >= MAX_SCENE_ENTITIES) return -1;
-    
-    int index = arrays->spawn_point_count;
-    memset(&arrays->spawn_points[index], 0, sizeof(struct SpawnPointComponent));
-    arrays->spawn_points[index].header.type = Component_SpawnPoint;
-    arrays->spawn_points[index].header.category = Category_Level;
-    arrays->spawn_points[index].header.enabled = 1;
-    arrays->spawn_point_count++;
-    return index;
+    if (!arrays) return -1;
+    SpawnPointComponent comp = {};
+    memset(&comp, 0, sizeof(comp));
+    comp.header.type = Component_SpawnPoint;
+    comp.header.category = Category_Level;
+    comp.header.enabled = 1;
+    if (!PushBackGrow(&arrays->spawn_points, comp)) return -1;
+    return (int)arrays->spawn_points.count - 1;
 }
 
 int AllocateTransition(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->transition_count >= MAX_SCENE_ENTITIES) return -1;
+    if (!arrays) return -1;
+    TransitionComponent comp = {};
+    memset(&comp, 0, sizeof(comp));
+    comp.header.type = Component_Transition;
+    comp.header.category = Category_Level;
+    comp.header.enabled = 1;
+    if (!PushBackGrow(&arrays->transitions, comp)) return -1;
+    return (int)arrays->transitions.count - 1;
+}
 
-    int index = arrays->transition_count;
-    memset(&arrays->transitions[index], 0, sizeof(struct TransitionComponent));
-    arrays->transitions[index].header.type = Component_Transition;
-    arrays->transitions[index].header.category = Category_Level;
-    arrays->transitions[index].header.enabled = 1;
-    arrays->transition_count++;
-    return index;
+void InitInstancedMeshComponent(struct InstancedMeshComponent* comp) {
+    if (!comp) return;
+    memset(comp, 0, sizeof(struct InstancedMeshComponent));
+    comp->header.type = Component_InstancedMesh;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+    comp->mesh_index = -1;
+    comp->material_index = -1;
+    comp->base_color[0] = 1.0f;
+    comp->base_color[1] = 1.0f;
+    comp->base_color[2] = 1.0f;
+    comp->base_color[3] = 1.0f;
+    comp->transforms = NULL;
+    comp->transform_count = 0;
+    comp->transform_capacity = 0;
+    comp->visible = 1;
+    comp->cast_shadows = 1;
+    comp->receive_shadows = 1;
+}
+
+struct InstanceTransform* AddInstanceTransform(struct InstancedMeshComponent* comp) {
+    if (!comp) return NULL;
+    if (comp->transform_count >= comp->transform_capacity) {
+        int new_capacity = comp->transform_capacity == 0 ? 16 : comp->transform_capacity * 2;
+        struct InstanceTransform* new_transforms = (struct InstanceTransform*)realloc(
+            comp->transforms, new_capacity * sizeof(struct InstanceTransform));
+        if (!new_transforms) { LOG_ERROR("Failed to allocate instanced mesh transforms\n"); return NULL; }
+        comp->transforms = new_transforms;
+        comp->transform_capacity = new_capacity;
+    }
+    struct InstanceTransform* transform = &comp->transforms[comp->transform_count];
+    memset(transform, 0, sizeof(struct InstanceTransform));
+    transform->scale[0] = 1.0f;
+    transform->scale[1] = 1.0f;
+    transform->scale[2] = 1.0f;
+    comp->transform_count++;
+    return transform;
+}
+
+void RemoveInstanceTransform(struct InstancedMeshComponent* comp, int index) {
+    if (!comp || index < 0 || index >= comp->transform_count || !comp->transforms) return;
+    int move_count = comp->transform_count - index - 1;
+    if (move_count > 0) {
+        memmove(&comp->transforms[index], &comp->transforms[index + 1],
+                (size_t)move_count * sizeof(struct InstanceTransform));
+    }
+    comp->transform_count--;
+}
+
+void FreeInstancedMeshInstances(struct InstancedMeshComponent* comp) {
+    if (!comp) return;
+    if (comp->transforms) { free(comp->transforms); comp->transforms = NULL; }
+    comp->transform_count = 0;
+    comp->transform_capacity = 0;
+}
+
+int AllocateInstancedMesh(struct ComponentArrays* arrays) {
+    if (!arrays) return -1;
+    InstancedMeshComponent comp = {};
+    InitInstancedMeshComponent(&comp);
+    if (!PushBackGrow(&arrays->instanced_meshes, comp)) return -1;
+    return (int)arrays->instanced_meshes.count - 1;
+}
+
+void InitCameraRigComponent(struct CameraRigComponent* comp) {
+    if (!comp) return;
+    memset(comp, 0, sizeof(struct CameraRigComponent));
+    comp->header.type = Component_CameraRig;
+    comp->header.category = Category_Rendering;
+    comp->header.enabled = 1;
+}
+
+int AllocateCameraRig(struct ComponentArrays* arrays) {
+    if (!arrays) return -1;
+    CameraRigComponent comp = {};
+    InitCameraRigComponent(&comp);
+    if (!PushBackGrow(&arrays->cameraRigs, comp)) return -1;
+    return (int)arrays->cameraRigs.count - 1;
 }
 
 void InitHierarchyComponent(struct HierarchyComponent* comp) {
     if (!comp) return;
-
     memset(comp, 0, sizeof(struct HierarchyComponent));
     comp->header.type = Component_Hierarchy;
     comp->header.category = Category_Core;
     comp->header.enabled = 1;
-
-    // Initialize to identity matrix
-    for (int i = 0; i < 16; i++) {
-        comp->world_matrix[i] = (i % 5 == 0) ? 1.0f : 0.0f;  // Identity: diagonal = 1
-    }
-
-    comp->world_position[0] = 0.0f;
-    comp->world_position[1] = 0.0f;
-    comp->world_position[2] = 0.0f;
-
-    comp->world_rotation[0] = 0.0f;
-    comp->world_rotation[1] = 0.0f;
-    comp->world_rotation[2] = 0.0f;
-
+    for (int i = 0; i < 16; i++) { comp->world_matrix[i] = (i % 5 == 0) ? 1.0f : 0.0f; }
     comp->world_scale[0] = 1.0f;
     comp->world_scale[1] = 1.0f;
     comp->world_scale[2] = 1.0f;
-
-    comp->dirty = 1;  // Start dirty, will be computed on first update
+    comp->dirty = 1;
 }
 
 int AllocateHierarchy(struct ComponentArrays* arrays) {
-    if (!arrays || arrays->hierarchy_count >= MAX_ENTITIES) return -1;
-
-    int index = arrays->hierarchy_count;
-    InitHierarchyComponent(&arrays->hierarchies[index]);
-    arrays->hierarchy_count++;
-    return index;
+    if (!arrays) return -1;
+    HierarchyComponent comp = {};
+    InitHierarchyComponent(&comp);
+    if (!PushBackGrow(&arrays->hierarchies, comp)) return -1;
+    return (int)arrays->hierarchies.count - 1;
 }

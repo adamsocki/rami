@@ -2296,10 +2296,10 @@ void RenderLevelSettingsPanel(void) {
         // Statistics
         ImGui::Text("Statistics:");
         ImGui::Text("  Entities: %d", GetLEEntityCount(&g_editor_state.level->entity_table));
-        ImGui::Text("  Transforms: %d", g_editor_state.level->components.transform_count);
-        ImGui::Text("  Renders: %d", g_editor_state.level->components.render_count);
-        ImGui::Text("  Colliders: %d", g_editor_state.level->components.collider_count);
-        ImGui::Text("  Cameras: %d", g_editor_state.level->components.camera_count);
+        ImGui::Text("  Transforms: %d", (int)g_editor_state.level->components.transforms.count);
+        ImGui::Text("  Renders: %d", (int)g_editor_state.level->components.renders.count);
+        ImGui::Text("  Colliders: %d", (int)g_editor_state.level->components.colliders.count);
+        ImGui::Text("  Cameras: %d", (int)g_editor_state.level->components.cameras.count);
     }
     ImGui::End();
 }
@@ -2444,7 +2444,7 @@ void RenderDebugPanel(void) {
 
                 if (g_editor_state.level) {
                     int total_count = GetLEEntityCount(&g_editor_state.level->entity_table);
-                    int render_count = g_editor_state.level->components.render_count;
+                    int render_count = (int)g_editor_state.level->components.renders.count;
 
                     // Stats bar
                     ImGui::BeginChild("EntityStats", ImVec2(-1, 50), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);

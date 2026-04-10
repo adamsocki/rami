@@ -84,25 +84,7 @@ void SetLEEntityTag(struct LEEntityTable* table, struct LEEntityHandle handle, c
 void SetLEEntityActive(struct LEEntityTable* table, struct LEEntityHandle handle, int active);
 void SetLEEntityPersistent(struct LEEntityTable* table, struct LEEntityHandle handle, int persistent);
 
-// Component management
-int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays, 
-                   struct LEEntityHandle handle, enum ComponentType type);
-void RemoveLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
-                       struct LEEntityHandle handle, enum ComponentType type);
 int HasLEComponent(struct LEEntityTable* table, struct LEEntityHandle handle, enum ComponentType type);
-
-// Component access helpers (returns NULL if not attached)
-struct TransformComponent* GetLETransform(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct InstancedMeshComponent* GetLEInstancedMesh(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct CameraRigComponent* GetLECameraRig(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
-struct HierarchyComponent* GetLEHierarchy(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle);
 
 // Role compatibility check
 int IsComponentValidForRole(enum EntityRole role, enum ComponentType component);
@@ -127,7 +109,27 @@ struct LEEntityHandle GetLEEntityHandleById(struct LEEntityTable* table, int id)
 struct LEEntityHandle FindLEEntityByID(struct LEEntityTable* table, int entity_id);
 
 #ifdef __cplusplus
-}
-#endif
+} // end extern "C"
+
+// Component management — C++ only (requires ComponentArrays)
+int AddLEComponent(LEEntityTable* table, ComponentArrays* arrays,
+                   LEEntityHandle handle, ComponentType type);
+void RemoveLEComponent(LEEntityTable* table, ComponentArrays* arrays,
+                       LEEntityHandle handle, ComponentType type);
+
+// Component access helpers — C++ only (returns NULL if not attached)
+TransformComponent*     GetLETransform(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+LERenderComponent*      GetLERender(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+InstancedMeshComponent* GetLEInstancedMesh(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+ScriptComponent*        GetLEScript(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+ColliderComponent*      GetLECollider(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+CameraComponent*        GetLECamera(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+CameraRigComponent*     GetLECameraRig(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+LightComponent*         GetLELight(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+SpawnPointComponent*    GetLESpawnPoint(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+TransitionComponent*    GetLETransition(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+HierarchyComponent*     GetLEHierarchy(LEEntityTable* table, ComponentArrays* arrays, LEEntityHandle handle);
+
+#endif // __cplusplus
 
 #endif // LE_ENTITY_H

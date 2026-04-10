@@ -380,8 +380,6 @@ int CreateNewProject(const char* name, const char* path, struct ProjectData* pro
     char levelsDir[PROJECT_FULL_PATH_LEN];
     char assetsDir[PROJECT_FULL_PATH_LEN];
     char levelPath[PROJECT_FULL_PATH_LEN];
-    struct ProjectData temp;
-    struct LevelData level;
     int dirEmpty = 0;
     int result = PROJECT_OK;
 
@@ -411,28 +409,39 @@ int CreateNewProject(const char* name, const char* path, struct ProjectData* pro
     result = EnsureDirectoryExists(assetsDir);
     if (result != PROJECT_OK) return result;
 
-    InitProjectData(&temp);
-    strncpy(temp.name, name, PROJECT_NAME_LEN - 1);
-    temp.name[PROJECT_NAME_LEN - 1] = '\0';
-    temp.version = PROJECT_VERSION;
-    strncpy(temp.root_path, resolvedRoot, PROJECT_PATH_LEN - 1);
-    temp.root_path[PROJECT_PATH_LEN - 1] = '\0';
+    InitProjectData(project);
+    strncpy(project->name, name, PROJECT_NAME_LEN - 1);
+    project->name[PROJECT_NAME_LEN - 1] = '\0';
+    project->version = PROJECT_VERSION;
+    strncpy(project->root_path, resolvedRoot, PROJECT_PATH_LEN - 1);
+    project->root_path[PROJECT_PATH_LEN - 1] = '\0';
 
-    result = AddLevelToProject(&temp, DEFAULT_LEVEL_NAME, DEFAULT_LEVEL_PATH);
+    result = AddLevelToProject(project, DEFAULT_LEVEL_NAME, DEFAULT_LEVEL_PATH);
     if (result != PROJECT_OK) return result;
-    temp.active_level_index = 0;
+    project->active_level_index = 0;
 
-    result = BuildProjectPath(temp.root_path, temp.levels[0].relative_path, levelPath, sizeof(levelPath));
-    if (result != PROJECT_OK) return result;
-
-    InitLevelData(&level);
-    SetLevelName(&level, DEFAULT_LEVEL_NAME);
-    SetLevelId(&level, DEFAULT_LEVEL_ID);
-    if (!SaveLevel(&level, levelPath)) return PROJECT_ERR_IO;
-
-    result = SaveProject(&temp);
+    result = BuildProjectPath(project->root_path, project->levels[0].relative_path, levelPath, sizeof(levelPath));
     if (result != PROJECT_OK) return result;
 
-    *project = temp;
+    struct LevelData* level = (struct LevelData*)malloc(sizeof(struct LevelData));
+    if (!level) return PROJECT_ERR_IO;
+    // Zero out the struct so FreeComponentArrays in InitLevelData sees NULL pointers
+    memset(level, 0, sizeof(struct LevelData));
+
+    InitLevelData(level);
+    SetLevelName(level, DEFAULT_LEVEL_NAME);
+    SetLevelId(level, DEFAULT_LEVEL_ID);
+    if (!SaveLevel(level, levelPath)) {
+        FreeComponentArrays(&level->components);
+        free(level);
+        return PROJECT_ERR_IO;
+    }
+
+    FreeComponentArrays(&level->components);
+    free(level);
+
+    result = SaveProject(project);
+    if (result != PROJECT_OK) return result;
+
     return PROJECT_OK;
 }

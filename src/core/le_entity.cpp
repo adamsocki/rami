@@ -4,71 +4,17 @@
 #include <stdio.h>
 
 // Component compatibility table
+// Rows: Role_Scene=0, Role_Prop=1, Role_Character=2, Role_System=3
+// Cols: Transform=0, Render=1, Script=2, Collider=3, Camera=4, Gravity=5, Background=6, SpawnPoint=7, Transition=8, Light=9
 static int g_component_compatibility[4][Component_Count] = {
-    // Scene: Transform, Camera, CameraRig, Gravity, Background, Light, Hierarchy
-    [Role_Scene] = {
-        [0] = 1,  // Transform
-        [1] = 0,  // Render
-        [2] = 0,  // Script
-        [3] = 0,  // Collider
-        [4] = 1,  // Camera
-        [5] = 1,  // Gravity
-        [6] = 1,  // Background
-        [7] = 0,  // SpawnPoint
-        [8] = 0,  // Transition
-        [9] = 1,  // Light
-        [10] = 1, // Hierarchy
-        [11] = 1, // CameraRig
-        [12] = 0, // InstancedMesh
-    },
-    // Prop: Transform, Render, Script, Collider, Light, Hierarchy
-    [Role_Prop] = {
-        [0] = 1,  // Transform
-        [1] = 1,  // Render
-        [2] = 1,  // Script
-        [3] = 1,  // Collider
-        [4] = 0,  // Camera
-        [5] = 0,  // Gravity
-        [6] = 0,  // Background
-        [7] = 0,  // SpawnPoint
-        [8] = 0,  // Transition
-        [9] = 1,  // Light
-        [10] = 1, // Hierarchy
-        [11] = 0, // CameraRig
-        [12] = 1, // InstancedMesh
-    },
-    // Character: Transform, Render, Script, Collider, Light, Hierarchy
-    [Role_Character] = {
-        [0] = 1,  // Transform
-        [1] = 1,  // Render
-        [2] = 1,  // Script
-        [3] = 1,  // Collider
-        [4] = 0,  // Camera
-        [5] = 0,  // Gravity
-        [6] = 0,  // Background
-        [7] = 0,  // SpawnPoint
-        [8] = 0,  // Transition
-        [9] = 1,  // Light
-        [10] = 1, // Hierarchy
-        [11] = 0, // CameraRig
-        [12] = 1, // InstancedMesh
-    },
-    // System: Transform, Collider (triggers), SpawnPoint, Transition, Hierarchy
-    [Role_System] = {
-        [0] = 1,  // Transform
-        [1] = 0,  // Render
-        [2] = 0,  // Script
-        [3] = 1,  // Collider
-        [4] = 0,  // Camera
-        [5] = 0,  // Gravity
-        [6] = 0,  // Background
-        [7] = 1,  // SpawnPoint
-        [8] = 1,  // Transition
-        [9] = 0,  // Light
-        [10] = 1, // Hierarchy
-        [11] = 0, // CameraRig
-        [12] = 0, // InstancedMesh
-    },
+    // Role_Scene: Transform, Camera, Gravity, Background, Light
+    { 1, 0, 0, 0, 1, 1, 1, 0, 0, 1 },
+    // Role_Prop: Transform, Render, Script, Collider, Light
+    { 1, 1, 1, 1, 0, 0, 0, 0, 0, 1 },
+    // Role_Character: Transform, Render, Script, Collider, Light
+    { 1, 1, 1, 1, 0, 0, 0, 0, 0, 1 },
+    // Role_System: Transform, Collider (triggers), SpawnPoint, Transition
+    { 1, 0, 0, 1, 0, 0, 0, 1, 1, 0 },
 };
 
 // Get component bit index from type
@@ -84,9 +30,6 @@ static int GetComponentIndex(enum ComponentType type) {
         case Component_SpawnPoint: return 7;
         case Component_Transition: return 8;
         case Component_Light: return 9;
-        case Component_Hierarchy: return 10;
-        case Component_CameraRig: return 11;
-        case Component_InstancedMesh: return 12;
         default: return -1;
     }
 }
@@ -177,15 +120,6 @@ struct LEEntityHandle CreateLEEntity(struct LEEntityTable* table, enum EntityRol
         snprintf(entity->name, ENTITY_NAME_LEN, "Entity_%d", entity->id);
     }
     entity->tag[0] = '\0';
-
-    // Initialize hierarchy fields
-    entity->parent_index = -1;
-    entity->parent_generation = 0;
-    entity->first_child_index = -1;
-    entity->next_sibling_index = -1;
-    entity->prev_sibling_index = -1;
-    entity->child_count = 0;
-    entity->hierarchy_depth = 0;
 
     for (int i = 0; i < Component_Count; i++) {
         entity->component_indices[i] = -1;
@@ -355,16 +289,6 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
         LOG_SYSTEM("Entity already has component type %d\n", type);
         return entity->component_indices[GetComponentIndex(type)];
     }
-
-    // Rendering components are mutually exclusive
-    if (type == Component_Render && (entity->component_mask & Component_InstancedMesh)) {
-        LOG_ERROR("Cannot add Render: Instanced Mesh already present\n");
-        return -1;
-    }
-    if (type == Component_InstancedMesh && (entity->component_mask & Component_Render)) {
-        LOG_ERROR("Cannot add Instanced Mesh: Render already present\n");
-        return -1;
-    }
     
     int index = -1;
     int comp_index = GetComponentIndex(type);
@@ -376,9 +300,6 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
         case Component_Render:
             index = AllocateRender(arrays);
             break;
-        case Component_InstancedMesh:
-            index = AllocateInstancedMesh(arrays);
-            break;
         case Component_Script:
             index = AllocateScript(arrays);
             break;
@@ -387,9 +308,6 @@ int AddLEComponent(struct LEEntityTable* table, struct ComponentArrays* arrays,
             break;
         case Component_Camera:
             index = AllocateCamera(arrays);
-            break;
-        case Component_CameraRig:
-            index = AllocateCameraRig(arrays);
             break;
         case Component_Light:
             index = AllocateLight(arrays);
@@ -416,21 +334,18 @@ void RemoveLEComponent(struct LEEntityTable* table, struct ComponentArrays* arra
                        struct LEEntityHandle handle, enum ComponentType type) {
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity) return;
-    
+
     int comp_index = GetComponentIndex(type);
     if (comp_index >= 0) {
         if (arrays) {
             int index = entity->component_indices[comp_index];
-
-            if (type == Component_Script && index >= 0 && index < arrays->script_count) {
-                FreeScriptInstances(&arrays->scripts[index]);
+            if (type == Component_Script && index >= 0 && index < (int)arrays->scripts.count) {
+                FreeScriptInstances(&arrays->scripts.data[index]);
             }
-
-            if (type == Component_InstancedMesh && index >= 0 && index < arrays->instanced_mesh_count) {
-                FreeInstancedMeshInstances(&arrays->instanced_meshes[index]);
+            if (type == Component_InstancedMesh && index >= 0 && index < (int)arrays->instanced_meshes.count) {
+                FreeInstancedMeshInstances(&arrays->instanced_meshes.data[index]);
             }
         }
-
         entity->component_mask &= ~type;
         entity->component_indices[comp_index] = -1;
     }
@@ -447,8 +362,8 @@ struct TransformComponent* GetLETransform(struct LEEntityTable* table, struct Co
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_Transform)];
-    if (index < 0 || index >= arrays->transform_count) return NULL;
-    return &arrays->transforms[index];
+    if (index < 0 || index >= (int)arrays->transforms.count) return NULL;
+    return &arrays->transforms.data[index];
 }
 
 struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -456,17 +371,8 @@ struct LERenderComponent* GetLERender(struct LEEntityTable* table, struct Compon
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_Render)];
-    if (index < 0 || index >= arrays->render_count) return NULL;
-    return &arrays->renders[index];
-}
-
-struct InstancedMeshComponent* GetLEInstancedMesh(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
-    struct LEEntity* entity = GetLEEntity(table, handle);
-    if (!entity || !arrays) return NULL;
-
-    int index = entity->component_indices[GetComponentIndex(Component_InstancedMesh)];
-    if (index < 0 || index >= arrays->instanced_mesh_count) return NULL;
-    return &arrays->instanced_meshes[index];
+    if (index < 0 || index >= (int)arrays->renders.count) return NULL;
+    return &arrays->renders.data[index];
 }
 
 struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -474,8 +380,8 @@ struct ScriptComponent* GetLEScript(struct LEEntityTable* table, struct Componen
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_Script)];
-    if (index < 0 || index >= arrays->script_count) return NULL;
-    return &arrays->scripts[index];
+    if (index < 0 || index >= (int)arrays->scripts.count) return NULL;
+    return &arrays->scripts.data[index];
 }
 
 struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -483,8 +389,8 @@ struct ColliderComponent* GetLECollider(struct LEEntityTable* table, struct Comp
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_Collider)];
-    if (index < 0 || index >= arrays->collider_count) return NULL;
-    return &arrays->colliders[index];
+    if (index < 0 || index >= (int)arrays->colliders.count) return NULL;
+    return &arrays->colliders.data[index];
 }
 
 struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -492,17 +398,8 @@ struct CameraComponent* GetLECamera(struct LEEntityTable* table, struct Componen
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_Camera)];
-    if (index < 0 || index >= arrays->camera_count) return NULL;
-    return &arrays->cameras[index];
-}
-
-struct CameraRigComponent* GetLECameraRig(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
-    struct LEEntity* entity = GetLEEntity(table, handle);
-    if (!entity || !arrays) return NULL;
-
-    int index = entity->component_indices[GetComponentIndex(Component_CameraRig)];
-    if (index < 0 || index >= arrays->cameraRigCount) return NULL;
-    return &arrays->cameraRigs[index];
+    if (index < 0 || index >= (int)arrays->cameras.count) return NULL;
+    return &arrays->cameras.data[index];
 }
 
 struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -510,8 +407,8 @@ struct LightComponent* GetLELight(struct LEEntityTable* table, struct ComponentA
     if (!entity || !arrays) return NULL;
 
     int index = entity->component_indices[GetComponentIndex(Component_Light)];
-    if (index < 0 || index >= arrays->light_count) return NULL;
-    return &arrays->lights[index];
+    if (index < 0 || index >= (int)arrays->lights.count) return NULL;
+    return &arrays->lights.data[index];
 }
 
 struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
@@ -519,26 +416,41 @@ struct SpawnPointComponent* GetLESpawnPoint(struct LEEntityTable* table, struct 
     if (!entity || !arrays) return NULL;
     
     int index = entity->component_indices[GetComponentIndex(Component_SpawnPoint)];
-    if (index < 0 || index >= arrays->spawn_point_count) return NULL;
-    return &arrays->spawn_points[index];
+    if (index < 0 || index >= (int)arrays->spawn_points.count) return NULL;
+    return &arrays->spawn_points.data[index];
 }
 
 struct TransitionComponent* GetLETransition(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity || !arrays) return NULL;
-
+    
     int index = entity->component_indices[GetComponentIndex(Component_Transition)];
-    if (index < 0 || index >= arrays->transition_count) return NULL;
-    return &arrays->transitions[index];
+    if (index < 0 || index >= (int)arrays->transitions.count) return NULL;
+    return &arrays->transitions.data[index];
+}
+
+struct InstancedMeshComponent* GetLEInstancedMesh(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+    int index = entity->component_indices[GetComponentIndex(Component_InstancedMesh)];
+    if (index < 0 || index >= (int)arrays->instanced_meshes.count) return NULL;
+    return &arrays->instanced_meshes.data[index];
+}
+
+struct CameraRigComponent* GetLECameraRig(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
+    struct LEEntity* entity = GetLEEntity(table, handle);
+    if (!entity || !arrays) return NULL;
+    int index = entity->component_indices[GetComponentIndex(Component_CameraRig)];
+    if (index < 0 || index >= (int)arrays->cameraRigs.count) return NULL;
+    return &arrays->cameraRigs.data[index];
 }
 
 struct HierarchyComponent* GetLEHierarchy(struct LEEntityTable* table, struct ComponentArrays* arrays, struct LEEntityHandle handle) {
     struct LEEntity* entity = GetLEEntity(table, handle);
     if (!entity || !arrays) return NULL;
-
     int index = entity->component_indices[GetComponentIndex(Component_Hierarchy)];
-    if (index < 0 || index >= arrays->hierarchy_count) return NULL;
-    return &arrays->hierarchies[index];
+    if (index < 0 || index >= (int)arrays->hierarchies.count) return NULL;
+    return &arrays->hierarchies.data[index];
 }
 
 void IterateLEEntities(struct LEEntityTable* table, LEEntityIterFunc callback, void* user_data) {

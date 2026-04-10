@@ -176,7 +176,7 @@ static int CountScriptInstances(struct LevelData* level) {
         }
         
         int script_idx = entity->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             count += script->instance_count;
         }
@@ -215,7 +215,7 @@ void BuildScriptStateRegistry(struct LevelData* level) {
         }
         
         int script_idx = entity->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             for (int j = 0; j < script->instance_count; j++) {
                 g_script_state_registry.instances[index++] = &script->instances[j];

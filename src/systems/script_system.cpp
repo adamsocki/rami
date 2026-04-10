@@ -48,7 +48,7 @@ void ScriptSystemUpdate(struct GameManager* gm, float dt) {
         
         // Get script component
         int script_idx = entity->component_indices[2];  // Component_Script is index 2
-        if (script_idx < 0 || script_idx >= level->components.script_count) {
+        if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
             continue;
         }
         
@@ -100,7 +100,7 @@ void InitializeAllScripts(struct LevelData* level) {
         }
         
         int script_idx = entity->component_indices[2];
-        if (script_idx < 0 || script_idx >= level->components.script_count) {
+        if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
             continue;
         }
         
@@ -148,7 +148,7 @@ void CleanupAllScripts(struct LevelData* level) {
         }
         
         int script_idx = entity->component_indices[2];
-        if (script_idx < 0 || script_idx >= level->components.script_count) {
+        if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
             continue;
         }
         
@@ -180,7 +180,7 @@ void InitializeEntityScript(struct LevelData* level, struct LEEntityHandle handl
     }
     
     int script_idx = entity->component_indices[2];
-    if (script_idx < 0 || script_idx >= level->components.script_count) {
+    if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
         return;
     }
     
@@ -214,7 +214,7 @@ void CleanupEntityScript(struct LevelData* level, struct LEEntityHandle handle) 
     }
     
     int script_idx = entity->component_indices[2];
-    if (script_idx < 0 || script_idx >= level->components.script_count) {
+    if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
         return;
     }
     
@@ -246,7 +246,7 @@ void CallScriptTriggerEnter(struct LevelData* level, struct LEEntityHandle entit
     // Call on entity A
     if (a->component_mask & Component_Script) {
         int script_idx = a->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -265,7 +265,7 @@ void CallScriptTriggerEnter(struct LevelData* level, struct LEEntityHandle entit
     // Call on entity B
     if (b->component_mask & Component_Script) {
         int script_idx = b->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -292,7 +292,7 @@ void CallScriptTriggerExit(struct LevelData* level, struct LEEntityHandle entity
     // Call on entity A
     if (a->component_mask & Component_Script) {
         int script_idx = a->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -311,7 +311,7 @@ void CallScriptTriggerExit(struct LevelData* level, struct LEEntityHandle entity
     // Call on entity B
     if (b->component_mask & Component_Script) {
         int script_idx = b->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -338,7 +338,7 @@ void CallScriptTriggerStay(struct LevelData* level, struct LEEntityHandle entity
     // Call on entity A
     if (a->component_mask & Component_Script) {
         int script_idx = a->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -357,7 +357,7 @@ void CallScriptTriggerStay(struct LevelData* level, struct LEEntityHandle entity
     // Call on entity B
     if (b->component_mask & Component_Script) {
         int script_idx = b->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -385,7 +385,7 @@ void CallScriptCollision(struct LevelData* level, struct LEEntityHandle entity_a
     // Call on entity A
     if (a->component_mask & Component_Script) {
         int script_idx = a->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -404,7 +404,7 @@ void CallScriptCollision(struct LevelData* level, struct LEEntityHandle entity_a
     // Call on entity B (with inverted normal)
     if (b->component_mask & Component_Script) {
         int script_idx = b->component_indices[2];
-        if (script_idx >= 0 && script_idx < level->components.script_count) {
+        if (script_idx >= 0 && script_idx < (int)level->components.scripts.count) {
             struct ScriptComponent* script = &level->components.scripts[script_idx];
             if (script->header.enabled) {
                 for (int j = 0; j < script->instance_count; j++) {
@@ -433,7 +433,7 @@ void CallScriptEvent(struct LevelData* level, struct LEEntityHandle entity, stru
     if (!e || !(e->component_mask & Component_Script)) return;
     
     int script_idx = e->component_indices[2];
-    if (script_idx < 0 || script_idx >= level->components.script_count) {
+    if (script_idx < 0 || script_idx >= (int)level->components.scripts.count) {
         return;
     }
     

@@ -9,7 +9,22 @@
       "Bash(./rami)",
       "Bash(wc:*)",
       "Bash(tree:*)",
-      "Bash(xxd:*)"
+      "Bash(xxd:*)",
+      "Bash(gh api:*)",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(d['name'], d['type']\\) for d in data]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); print\\(base64.b64decode\\(d['content']\\).decode\\(\\)\\)\")",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(d['name']\\) for d in data]\")",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(t['path']\\) for t in data['tree'] if t['type']=='blob']\")",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(t['path']\\) for t in data['tree'] if t['type']=='blob' and \\(t['path'].endswith\\('.h'\\) or t['path'].endswith\\('.cpp'\\)\\)]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); [print\\(i+1, line\\) for i,line in enumerate\\(content.split\\('\\\\n'\\)\\) if 'ASSERT' in line or '#define ASSERT' in line]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); lines=content.split\\('\\\\n'\\); [print\\(i+1, line\\) for i,line in enumerate\\(lines\\) if 'ASSERT' in line or '#define' in line]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); lines=content.split\\('\\\\n'\\); [print\\(i+1, line\\) for i,line in enumerate\\(lines\\) if 'ASSERT' in line]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); lines=content.split\\('\\\\n'\\); [print\\(i+1, line\\) for i,line in enumerate\\(lines\\) if 'ASSERT' in line or '#define ASSERT' in line]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); lines=content.split\\('\\\\n'\\); [print\\(i+1, line\\) for i,line in enumerate\\(lines\\) if '#define ASSERT' in line or '#define Min' in line or '#define Max' in line]\")",
+      "Bash(python3 -c \"import sys,json,base64; d=json.load\\(sys.stdin\\); content=base64.b64decode\\(d['content']\\).decode\\(\\); lines=content.split\\('\\\\n'\\); [print\\(i+1, line\\) for i,line in enumerate\\(lines\\) if '#define ASSERT' in line]\")",
+      "Bash(ls /Users/adamsocki/dev/cpp/rami/.claude/worktrees/agent-af183709/src/editor/camera_preview*)",
+      "Bash(ln -sf /Users/adamsocki/dev/cpp/rami/external/imgui/imgui.cpp external/imgui/imgui.cpp)",
+      "Bash(ln -sf /Users/adamsocki/dev/cpp/rami/external/imgui/imgui.h external/imgui/imgui.h)"
     ],
     "deny": [],
     "ask": []

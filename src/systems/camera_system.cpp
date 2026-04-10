@@ -393,7 +393,7 @@ void SetActiveLevelCamera(struct LEEntityHandle handle) {
     g_camera_system.active_camera = handle;
 
     if (g_camera_system.level && IsValidLEHandle(&g_camera_system.level->entity_table, handle)) {
-        for (int i = 0; i < g_camera_system.level->components.camera_count; i++) {
+        for (int i = 0; i < (int)g_camera_system.level->components.cameras.count; i++) {
             g_camera_system.level->components.cameras[i].is_active = 0;
         }
 
