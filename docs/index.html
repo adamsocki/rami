@@ -1,0 +1,2070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rami Engine — Documentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ──────────────────────────────────────────────
+     RESET & BASE
+  ────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:          #0f0f10;
+    --bg-sidebar:  #0b0b0c;
+    --bg-hover:    #161618;
+    --bg-active:   #1c1c1f;
+    --bg-code:     #141416;
+    --bg-table-alt:#131315;
+    --border:      #222226;
+    --border-soft: #1a1a1e;
+    --text:        #dcdce0;
+    --text-muted:  #6b6b72;
+    --text-faint:  #3a3a40;
+    --accent:      #d97b2a;
+    --accent-soft: rgba(217,123,42,0.12);
+    --accent-glow: rgba(217,123,42,0.06);
+    --green:       #5dba72;
+    --blue:        #5898d6;
+    --purple:      #9d7fe8;
+    --red:         #d95b5b;
+    --sidebar-w:   260px;
+    --toc-w:       200px;
+    --top-h:       52px;
+    --content-max: 720px;
+    --radius:      6px;
+    --radius-sm:   4px;
+    --mono: 'Geist Mono', 'Fira Code', monospace;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --display: 'Syne', system-ui, sans-serif;
+  }
+  html { font-size: 15px; scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* ──────────────────────────────────────────────
+     SCROLLBAR
+  ────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #333338; }
+
+  /* ──────────────────────────────────────────────
+     TOP BAR
+  ────────────────────────────────────────────── */
+  #topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: var(--top-h);
+    background: rgba(11,11,12,0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 24px;
+    z-index: 200;
+  }
+  .logo {
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .logo-mark {
+    width: 26px; height: 26px;
+    background: var(--accent);
+    border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 0;
+    flex-shrink: 0;
+  }
+  .logo span { color: var(--text-muted); font-weight: 400; margin-left: 2px; }
+  .topbar-search {
+    flex: 1;
+    max-width: 380px;
+    position: relative;
+  }
+  .topbar-search input {
+    width: 100%;
+    background: var(--bg-active);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    padding: 7px 12px 7px 34px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .topbar-search input:focus { border-color: var(--accent); }
+  .topbar-search input::placeholder { color: var(--text-muted); }
+  .search-icon {
+    position: absolute;
+    left: 10px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+    font-size: 13px;
+  }
+  .topbar-links {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .topbar-link {
+    font-size: 13px;
+    color: var(--text-muted);
+    text-decoration: none;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    transition: color 0.15s, background 0.15s;
+    cursor: pointer;
+  }
+  .topbar-link:hover { color: var(--text); background: var(--bg-hover); }
+  .version-badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--bg-active);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 100px;
+  }
+  #search-results {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0; right: 0;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.5);
+    z-index: 300;
+    overflow: hidden;
+    max-height: 400px;
+    overflow-y: auto;
+  }
+  #search-results.open { display: block; }
+  .search-result-item {
+    padding: 10px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border-soft);
+    transition: background 0.1s;
+  }
+  .search-result-item:last-child { border-bottom: none; }
+  .search-result-item:hover { background: var(--bg-hover); }
+  .sr-title { font-size: 13px; font-weight: 500; color: var(--text); }
+  .sr-section { font-size: 11px; color: var(--text-muted); margin-top: 1px; font-family: var(--mono); }
+  .sr-empty { padding: 16px 14px; color: var(--text-muted); font-size: 13px; text-align: center; }
+
+  /* ──────────────────────────────────────────────
+     LAYOUT
+  ────────────────────────────────────────────── */
+  #layout {
+    display: flex;
+    margin-top: var(--top-h);
+    min-height: calc(100vh - var(--top-h));
+  }
+
+  /* ──────────────────────────────────────────────
+     SIDEBAR
+  ────────────────────────────────────────────── */
+  #sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    position: fixed;
+    top: var(--top-h);
+    left: 0;
+    bottom: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 20px 0 40px;
+    z-index: 100;
+  }
+  .sidebar-section { margin-bottom: 4px; }
+  .sidebar-section-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    padding: 14px 18px 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+  }
+  .sidebar-section-label::before {
+    content: '';
+    display: block;
+    width: 12px; height: 1px;
+    background: var(--text-faint);
+    flex-shrink: 0;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 18px 5px 22px;
+    font-size: 13.5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 0;
+    transition: color 0.12s, background 0.12s;
+    position: relative;
+    line-height: 1.4;
+    text-decoration: none;
+    border: none;
+    background: none;
+    width: 100%;
+    text-align: left;
+  }
+  .nav-item:hover { color: var(--text); background: var(--bg-hover); }
+  .nav-item.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 2px;
+    background: var(--accent);
+    border-radius: 0 1px 1px 0;
+  }
+  .nav-item .nav-icon {
+    font-size: 13px;
+    opacity: 0.6;
+    width: 14px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  /* ──────────────────────────────────────────────
+     MAIN CONTENT
+  ────────────────────────────────────────────── */
+  #content-wrap {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+  }
+  #content {
+    flex: 1;
+    max-width: var(--content-max);
+    padding: 52px 48px 80px;
+    min-width: 0;
+  }
+  .page { display: none; animation: fadeIn 0.2s ease; }
+  .page.active { display: block; }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ──────────────────────────────────────────────
+     TYPOGRAPHY
+  ────────────────────────────────────────────── */
+  .page-eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+  h1 {
+    font-family: var(--display);
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: #f0f0f2;
+    margin-bottom: 12px;
+  }
+  .page-subtitle {
+    font-size: 16px;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin-bottom: 36px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 28px;
+  }
+  h2 {
+    font-family: var(--display);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: #e8e8ea;
+    margin: 40px 0 14px;
+    padding-top: 8px;
+    scroll-margin-top: 80px;
+  }
+  h3 {
+    font-size: 15px;
+    font-weight: 600;
+    color: #d4d4d8;
+    margin: 28px 0 10px;
+    scroll-margin-top: 80px;
+  }
+  p {
+    margin-bottom: 14px;
+    color: var(--text);
+    font-size: 14.5px;
+  }
+  p:last-child { margin-bottom: 0; }
+  ul, ol {
+    padding-left: 20px;
+    margin-bottom: 14px;
+  }
+  li {
+    font-size: 14.5px;
+    margin-bottom: 5px;
+    color: var(--text);
+  }
+  li::marker { color: var(--accent); }
+  li p { margin-bottom: 4px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  strong { font-weight: 600; color: #e8e8ea; }
+  em { color: #c4c4c8; }
+  hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+
+  /* ──────────────────────────────────────────────
+     CODE
+  ────────────────────────────────────────────── */
+  code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: var(--bg-code);
+    color: #c9c9ce;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 1px 5px;
+  }
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    overflow-x: auto;
+    margin: 20px 0;
+    position: relative;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 13px;
+    color: #b8b8be;
+    line-height: 1.7;
+  }
+  pre::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--accent);
+    border-radius: var(--radius) 0 0 var(--radius);
+    opacity: 0.6;
+  }
+
+  /* ──────────────────────────────────────────────
+     TABLES
+  ────────────────────────────────────────────── */
+  .table-wrap { overflow-x: auto; margin: 20px 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  thead tr {
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    text-align: left;
+    padding: 9px 14px;
+    font-weight: 500;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-soft);
+    color: var(--text);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:nth-child(even) td { background: var(--bg-table-alt); }
+  td code { font-size: 12px; }
+
+  /* ──────────────────────────────────────────────
+     KBD / KEY BADGES
+  ────────────────────────────────────────────── */
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--bg-active);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: var(--radius-sm);
+    padding: 1px 6px;
+    white-space: nowrap;
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+
+  /* ──────────────────────────────────────────────
+     CALLOUTS / NOTES
+  ────────────────────────────────────────────── */
+  .callout {
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin: 20px 0;
+    font-size: 14px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .callout-icon { flex-shrink: 0; font-size: 15px; margin-top: 1px; }
+  .callout.note { background: rgba(88,152,214,0.08); border-left: 3px solid var(--blue); }
+  .callout.tip  { background: rgba(93,186,114,0.08); border-left: 3px solid var(--green); }
+  .callout.warn { background: rgba(217,123,42,0.08); border-left: 3px solid var(--accent); }
+  .callout.note .callout-icon { color: var(--blue); }
+  .callout.tip  .callout-icon { color: var(--green); }
+  .callout.warn .callout-icon { color: var(--accent); }
+
+  /* ──────────────────────────────────────────────
+     SHORTCUT TABLE (SPECIAL STYLE)
+  ────────────────────────────────────────────── */
+  .shortcut-group { margin-bottom: 32px; }
+  .shortcut-group-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .shortcut-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .shortcut-row:last-child { border-bottom: none; }
+  .shortcut-keys {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+    min-width: 160px;
+  }
+  .shortcut-desc { font-size: 13.5px; color: var(--text); }
+
+  /* ──────────────────────────────────────────────
+     FEATURE CARDS (LANDING PAGE)
+  ────────────────────────────────────────────── */
+  .card-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 24px 0;
+  }
+  .card {
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .card:hover {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+  }
+  .card-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .card-title {
+    font-family: var(--display);
+    font-size: 15px;
+    font-weight: 600;
+    color: #e8e8ea;
+  }
+  .card-desc {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.5;
+    margin-top: 3px;
+  }
+
+  /* ──────────────────────────────────────────────
+     COMPONENT BADGES
+  ────────────────────────────────────────────── */
+  .component-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 16px 0;
+  }
+  .component-badge {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg-active);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 4px 12px;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color 0.12s, border-color 0.12s, background 0.12s;
+  }
+  .component-badge:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* ──────────────────────────────────────────────
+     PAGINATION NAV
+  ────────────────────────────────────────────── */
+  .page-nav {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 52px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .page-nav-btn {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    cursor: pointer;
+    flex: 1;
+    max-width: 240px;
+    transition: border-color 0.15s, background 0.15s;
+    text-decoration: none;
+  }
+  .page-nav-btn:hover { border-color: var(--accent); background: var(--accent-glow); }
+  .page-nav-btn.next { align-items: flex-end; margin-left: auto; }
+  .pnb-dir {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .pnb-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  /* ──────────────────────────────────────────────
+     TOC (right column)
+  ────────────────────────────────────────────── */
+  #toc {
+    width: var(--toc-w);
+    flex-shrink: 0;
+    position: sticky;
+    top: calc(var(--top-h) + 20px);
+    align-self: flex-start;
+    padding: 0 20px 0 0;
+    max-height: calc(100vh - var(--top-h) - 40px);
+    overflow-y: auto;
+    display: none;
+  }
+  @media (min-width: 1200px) { #toc { display: block; } }
+  .toc-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 10px;
+  }
+  .toc-list { list-style: none; padding: 0; }
+  .toc-item {
+    margin-bottom: 4px;
+  }
+  .toc-link {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: block;
+    padding: 2px 0;
+    transition: color 0.12s;
+    text-decoration: none;
+  }
+  .toc-link:hover { color: var(--text); }
+  .toc-link.active { color: var(--accent); }
+
+  /* ──────────────────────────────────────────────
+     LANDING HERO
+  ────────────────────────────────────────────── */
+  .hero {
+    padding: 10px 0 40px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(217,123,42,0.25);
+    border-radius: 100px;
+    padding: 4px 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent);
+    margin-bottom: 20px;
+  }
+  .hero-badge-dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .hero h1 {
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    margin-bottom: 16px;
+  }
+  .hero p {
+    font-size: 16px;
+    color: var(--text-muted);
+    max-width: 520px;
+    line-height: 1.6;
+    margin-bottom: 0;
+  }
+  .hero-meta {
+    display: flex;
+    gap: 16px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+  .hero-meta-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .hero-meta-item::before {
+    content: '';
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  /* ──────────────────────────────────────────────
+     INLINE HINT BOX
+  ────────────────────────────────────────────── */
+  .hint-box {
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin: 20px 0;
+    font-size: 13.5px;
+    color: var(--text-muted);
+  }
+  .hint-box strong { color: var(--text); }
+  .hint-box code { font-size: 12px; }
+
+  /* ──────────────────────────────────────────────
+     STEP LIST
+  ────────────────────────────────────────────── */
+  .steps { list-style: none; padding: 0; counter-reset: steps; margin: 16px 0; }
+  .steps li {
+    counter-increment: steps;
+    display: flex;
+    gap: 14px;
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-soft);
+    align-items: flex-start;
+  }
+  .steps li:last-child { border-bottom: none; }
+  .steps li::before {
+    content: counter(steps);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    border: 1px solid rgba(217,123,42,0.3);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .steps li > div { flex: 1; font-size: 14.5px; }
+  .steps li > div strong { display: block; color: #e8e8ea; margin-bottom: 3px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<!-- ─── TOP BAR ─── -->
+<header id="topbar">
+  <div class="logo" onclick="navigate('home')">
+    <div class="logo-mark">R</div>
+    Rami <span>/ docs</span>
+  </div>
+  <div class="topbar-search">
+    <span class="search-icon">⌕</span>
+    <input type="text" id="search-input" placeholder="Search documentation..." autocomplete="off">
+    <div id="search-results"></div>
+  </div>
+  <div class="topbar-links">
+    <span class="version-badge">v0.1-dev</span>
+    <a class="topbar-link" href="#">GitHub</a>
+  </div>
+</header>
+
+<!-- ─── LAYOUT ─── -->
+<div id="layout">
+
+  <!-- ─── SIDEBAR ─── -->
+  <nav id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Getting Started</div>
+      <button class="nav-item active" onclick="navigate('home')">
+        <span class="nav-icon">⌂</span> Introduction
+      </button>
+      <button class="nav-item" onclick="navigate('overview')">
+        <span class="nav-icon">◎</span> Overview
+      </button>
+      <button class="nav-item" onclick="navigate('installation')">
+        <span class="nav-icon">↓</span> Installation
+      </button>
+      <button class="nav-item" onclick="navigate('first-level')">
+        <span class="nav-icon">▷</span> First Level
+      </button>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Level Editor</div>
+      <button class="nav-item" onclick="navigate('toolbar')">
+        <span class="nav-icon">⊞</span> Toolbar
+      </button>
+      <button class="nav-item" onclick="navigate('project-explorer')">
+        <span class="nav-icon">⊟</span> Project Explorer
+      </button>
+      <button class="nav-item" onclick="navigate('entity-list')">
+        <span class="nav-icon">≡</span> Entity List
+      </button>
+      <button class="nav-item" onclick="navigate('properties')">
+        <span class="nav-icon">⊙</span> Properties Panel
+      </button>
+      <button class="nav-item" onclick="navigate('level-settings')">
+        <span class="nav-icon">⚙</span> Level Settings
+      </button>
+      <button class="nav-item" onclick="navigate('debug-panel')">
+        <span class="nav-icon">◈</span> Debug Panel
+      </button>
+      <button class="nav-item" onclick="navigate('asset-browser')">
+        <span class="nav-icon">⊡</span> Asset Browser
+      </button>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Components</div>
+      <button class="nav-item" onclick="navigate('components')">
+        <span class="nav-icon">⬡</span> Overview
+      </button>
+      <button class="nav-item" onclick="navigate('comp-transform')">
+        <span class="nav-icon">⊕</span> Transform
+      </button>
+      <button class="nav-item" onclick="navigate('comp-render')">
+        <span class="nav-icon">◻</span> Render
+      </button>
+      <button class="nav-item" onclick="navigate('comp-collider')">
+        <span class="nav-icon">◈</span> Collider
+      </button>
+      <button class="nav-item" onclick="navigate('comp-camera')">
+        <span class="nav-icon">⊚</span> Camera
+      </button>
+      <button class="nav-item" onclick="navigate('comp-script')">
+        <span class="nav-icon">〈/〉</span> Script
+      </button>
+      <button class="nav-item" onclick="navigate('comp-spawnpoint')">
+        <span class="nav-icon">▲</span> Spawn Point
+      </button>
+      <button class="nav-item" onclick="navigate('comp-transition')">
+        <span class="nav-icon">→</span> Transition
+      </button>
+      <button class="nav-item" onclick="navigate('comp-light')">
+        <span class="nav-icon">◉</span> Light
+      </button>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-section-label">Reference</div>
+      <button class="nav-item" onclick="navigate('shortcuts')">
+        <span class="nav-icon">⌨</span> Keyboard Shortcuts
+      </button>
+    </div>
+  </nav>
+
+  <!-- ─── CONTENT WRAP ─── -->
+  <div id="content-wrap">
+    <main id="content">
+
+      <!-- ═══════════════════════════════════
+           HOME
+      ═══════════════════════════════════ -->
+      <div class="page active" id="page-home">
+        <div class="hero">
+          <div class="hero-badge">
+            <span class="hero-badge-dot"></span>
+            Vulkan Game Framework
+          </div>
+          <h1>Rami Engine</h1>
+          <p>A Vulkan-based game framework with a built-in level editor. Written in C-style C++, powered by ImGui, and built around a hot-swappable cartridge architecture.</p>
+          <div class="hero-meta">
+            <span class="hero-meta-item">C-style C++</span>
+            <span class="hero-meta-item">Vulkan renderer</span>
+            <span class="hero-meta-item">ImGui editor</span>
+            <span class="hero-meta-item">Cartridge system</span>
+          </div>
+        </div>
+
+        <div class="card-grid">
+          <div class="card" onclick="navigate('overview')">
+            <span class="card-label">Start Here</span>
+            <span class="card-title">Overview</span>
+            <span class="card-desc">Understand the cartridge system, editor vs play mode, and camera architecture.</span>
+          </div>
+          <div class="card" onclick="navigate('installation')">
+            <span class="card-label">Setup</span>
+            <span class="card-title">Installation</span>
+            <span class="card-desc">Build from source, compile shaders, and get the engine running.</span>
+          </div>
+          <div class="card" onclick="navigate('first-level')">
+            <span class="card-label">Tutorial</span>
+            <span class="card-title">First Level</span>
+            <span class="card-desc">Step-by-step walkthrough: create a project, add an entity, and save.</span>
+          </div>
+          <div class="card" onclick="navigate('shortcuts')">
+            <span class="card-label">Reference</span>
+            <span class="card-title">Keyboard Shortcuts</span>
+            <span class="card-desc">Complete shortcut reference for the level editor.</span>
+          </div>
+        </div>
+
+        <h2>Quick Reference</h2>
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">Essential Shortcuts</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></div>
+            <span class="shortcut-desc">Select / Move / Rotate / Scale tool</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z</kbd></div>
+            <span class="shortcut-desc">Undo</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>S</kbd></div>
+            <span class="shortcut-desc">Save level</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Tab</kbd></div>
+            <span class="shortcut-desc">Toggle Editor / Play mode</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>F1</kbd></div>
+            <span class="shortcut-desc">Toggle Editor / Level camera</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>F3</kbd></div>
+            <span class="shortcut-desc">Toggle Debug Panel</span>
+          </div>
+        </div>
+
+        <div class="callout tip">
+          <span class="callout-icon">✦</span>
+          <div>Every panel in the editor has a <code>(?)</code> button. Click it to open a contextual help modal with descriptions and shortcuts. Component <code>...</code> menus include a <strong>Help…</strong> item too.</div>
+        </div>
+
+        <div class="page-nav">
+          <div></div>
+          <div class="page-nav-btn next" onclick="navigate('overview')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Overview</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           OVERVIEW
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-overview">
+        <div class="page-eyebrow">Getting Started</div>
+        <h1>Overview</h1>
+        <p class="page-subtitle">Rami is a Vulkan game framework with a built-in level editor, written in C-style C++ with ImGui for UI.</p>
+
+        <h2>Cartridge Architecture</h2>
+        <p>The engine uses a <em>cartridge</em> system — self-contained game modes that can be hot-swapped at runtime. Active cartridges are registered in <code>src/game.cpp</code>.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Cartridge</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>level_editor_cartridge</code></td><td>Full level editor — the primary tool</td></tr>
+            <tr><td><code>duck_cartridge</code></td><td>Duck demo</td></tr>
+            <tr><td><code>cube_garden_cartridge</code></td><td>Cube demo</td></tr>
+            <tr><td><code>template_cartridge</code></td><td>Starter template for new games</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Editor vs Play Mode</h2>
+        <p>Inside the level editor cartridge there are two runtime modes:</p>
+        <ul>
+          <li><strong>Editor Mode</strong> — ImGui panels are active. Create and edit entities, modify levels, save.</li>
+          <li><strong>Play Mode</strong> — Game runs normally. ImGui panels are hidden. Level camera is active.</li>
+        </ul>
+        <div class="shortcut-row">
+          <div class="shortcut-keys"><kbd>Tab</kbd></div>
+          <span class="shortcut-desc">Toggle between Editor and Play mode</span>
+        </div>
+
+        <h2>Editor Camera vs Level Camera</h2>
+        <p>The editor always maintains two cameras:</p>
+        <ul>
+          <li><strong>Editor Camera</strong> — Free-flying, controlled with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + right-mouse. For scene navigation.</li>
+          <li><strong>Level Camera</strong> — Defined by a <code>CameraComponent</code> entity in the level. Active during play.</li>
+        </ul>
+        <div class="shortcut-row">
+          <div class="shortcut-keys"><kbd>F1</kbd></div>
+          <span class="shortcut-desc">Toggle Editor / Level camera</span>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('home')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Introduction</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('installation')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Installation</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           INSTALLATION
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-installation">
+        <div class="page-eyebrow">Getting Started</div>
+        <h1>Installation</h1>
+        <p class="page-subtitle">Prerequisites, build steps, and shader compilation.</p>
+
+        <h2>Prerequisites</h2>
+        <ul>
+          <li><strong>macOS</strong> — primary platform</li>
+          <li><strong>CMake</strong> 3.16+</li>
+          <li><strong>Vulkan SDK</strong> — includes <code>glslc</code> shader compiler</li>
+          <li><strong>GLFW</strong> via Homebrew: <code>brew install glfw</code></li>
+        </ul>
+
+        <h2>Build</h2>
+        <pre><code>./build_mac.sh</code></pre>
+        <p>For debug builds with logging:</p>
+        <pre><code># Enable system logging (LOG_SYSTEM)
+./build_mac_debug_system.sh
+
+# Enable input logging (LOG_INPUT)
+./build_mac_debug_input.sh
+
+# Enable all debug logging
+./build_mac_debug_all.sh</code></pre>
+        <p>Manual build:</p>
+        <pre><code>cmake -S . -B build && cmake --build build && ./build/rami</code></pre>
+
+        <h2>Compile Shaders</h2>
+        <p>Shaders must be compiled to SPIR-V before running. Only needed when <code>.glsl</code> files change.</p>
+        <pre><code>cd shaders/
+glslc -fshader-stage=vertex   vert.glsl        -o vert.spv
+glslc -fshader-stage=fragment frag.glsl        -o frag.spv
+glslc -fshader-stage=vertex   debug_line.vert  -o debug_line.vert.spv
+glslc -fshader-stage=fragment debug_line.frag  -o debug_line.frag.spv</code></pre>
+
+        <h2>Running</h2>
+        <pre><code>./build/rami</code></pre>
+        <p>The application opens with the level editor cartridge active by default.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('overview')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Overview</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('first-level')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">First Level</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           FIRST LEVEL
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-first-level">
+        <div class="page-eyebrow">Getting Started</div>
+        <h1>First Level</h1>
+        <p class="page-subtitle">From a fresh launch to a saved level with your first entity.</p>
+
+        <ol class="steps">
+          <li>
+            <div>
+              <strong>Open or Create a Project</strong>
+              In the menu bar, go to <strong>File › New Project</strong> (or <strong>Open Project</strong> for an existing one). The <strong>Project Explorer</strong> panel will list your levels once a project is loaded.
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Create a Level</strong>
+              In the Project Explorer, click <strong>New Level</strong>. Give it a name — a <code>.json</code> level file is created in your project folder. Double-click it to load.
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Add an Entity</strong>
+              In the <strong>Entity List</strong> panel, click the <code>+</code> button (or right-click for the context menu). Give it a name. The entity appears selected.
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Attach a Render Component</strong>
+              With the entity selected, open <strong>Properties</strong>. Scroll to the bottom, click <strong>Add Component</strong>, and select <strong>Render</strong>. Pick a <code>.glb</code> model from the dropdown.
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Move the Entity</strong>
+              Press <kbd>W</kbd> to activate the Move tool, then drag the gizmo in the viewport. Or type values directly in the Transform fields.
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Save</strong>
+              Press <kbd>Ctrl</kbd><kbd>S</kbd> to save the level.
+            </div>
+          </li>
+        </ol>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('installation')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Installation</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('toolbar')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Toolbar</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           TOOLBAR
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-toolbar">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Toolbar</h1>
+        <p class="page-subtitle">Tool selection, snapping, and script reload.</p>
+
+        <h2>Transform Tools</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Button</th><th>Key</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Select</td><td><kbd>Q</kbd> or <kbd>1</kbd></td><td>Click entities to select. Hold <kbd>Ctrl</kbd> to multi-select.</td></tr>
+            <tr><td>Move</td><td><kbd>W</kbd> or <kbd>2</kbd></td><td>Drag XYZ gizmo handles to translate the selected entity.</td></tr>
+            <tr><td>Rotate</td><td><kbd>E</kbd> or <kbd>3</kbd></td><td>Drag rotation rings to rotate the selected entity.</td></tr>
+            <tr><td>Scale</td><td><kbd>R</kbd> or <kbd>4</kbd></td><td>Drag scale handles to resize the selected entity.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Snap to Grid</h2>
+        <p>When enabled, Move and Scale operations snap to increments of the <strong>Grid Size</strong> value (adjustable 0.1–5.0 units). Snapping affects viewport gizmo dragging only — typing values directly in Properties is always freeform.</p>
+
+        <h2>Scripts</h2>
+        <p>The Scripts section shows a <strong>Reload Scripts</strong> button. It becomes active when script source files have been modified since the last reload. Click it after editing any script files in <code>src/scripts/</code> to hot-reload without restarting.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('first-level')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">First Level</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('project-explorer')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Project Explorer</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           PROJECT EXPLORER
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-project-explorer">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Project Explorer</h1>
+        <p class="page-subtitle">Browse and manage levels in the current project.</p>
+
+        <h2>Opening a Project</h2>
+        <p>Go to <strong>File › New Project</strong> to create one, or <strong>File › Open Project</strong> to load an existing folder. Without a loaded project, the explorer shows "No project loaded."</p>
+
+        <h2>Loading a Level</h2>
+        <p>Double-click a level name to load it into the editor. The currently loaded level is highlighted.</p>
+
+        <h2>Creating a Level</h2>
+        <p>Click <strong>New Level</strong> to create a new <code>.json</code> level file inside the project folder. You will be prompted for a name.</p>
+
+        <h2>File Layout</h2>
+        <p>Each project is a folder. Level files are stored directly in the project root as <code>.json</code> files. Assets (models, textures) go in an <code>assets/</code> subfolder.</p>
+
+        <h2>Shortcuts</h2>
+        <div class="shortcut-group">
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>S</kbd></div>
+            <span class="shortcut-desc">Save the currently loaded level</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>S</kbd></div>
+            <span class="shortcut-desc">Save As</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>O</kbd></div>
+            <span class="shortcut-desc">Open a level file directly</span>
+          </div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('toolbar')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Toolbar</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('entity-list')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Entity List</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           ENTITY LIST
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-entity-list">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Entity List</h1>
+        <p class="page-subtitle">Hierarchy tree of all entities in the loaded level.</p>
+
+        <h2>Selecting Entities</h2>
+        <ul>
+          <li><strong>Left-click</strong> — select an entity (clears previous selection)</li>
+          <li><kbd>Ctrl</kbd><code>+Click</code> — add to multi-selection</li>
+          <li><strong>Right-click</strong> — context menu (duplicate, delete, focus camera)</li>
+        </ul>
+        <p>The selected entity's data appears in the <strong>Properties</strong> panel.</p>
+
+        <h2>Filtering</h2>
+        <ul>
+          <li><strong>Search bar</strong> — Filter entities by name. Matches regardless of hierarchy depth.</li>
+          <li><strong>Role Filter</strong> — Check the box and pick a role (Scene, Prop, Character, System) to show only that type.</li>
+        </ul>
+
+        <h2>Hierarchy &amp; Reparenting</h2>
+        <p>Entities are displayed with indentation showing parent–child relationships. Click the disclosure arrow to collapse/expand a parent.</p>
+        <p><strong>To reparent:</strong> Drag an entity onto another to make it a child. The child's world transform is preserved. Drag to the <em>"Drop to Unparent"</em> zone at the bottom to make an entity a root entity.</p>
+
+        <h2>Creating and Deleting</h2>
+        <div class="shortcut-group">
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Delete</kbd></div>
+            <span class="shortcut-desc">Delete selected entity</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>D</kbd></div>
+            <span class="shortcut-desc">Duplicate selected entity</span>
+          </div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('project-explorer')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Project Explorer</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('properties')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Properties Panel</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           PROPERTIES
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-properties">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Properties Panel</h1>
+        <p class="page-subtitle">View and edit all data for the selected entity.</p>
+
+        <h2>Entity Header</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Name</strong></td><td>Display name. Must be unique per level.</td></tr>
+            <tr><td><strong>Tag</strong></td><td>Shared string label. Multiple entities can share a tag.</td></tr>
+            <tr><td><strong>Role</strong></td><td>Scene, Prop, Character, or System. Determines valid components.</td></tr>
+            <tr><td><strong>Active</strong></td><td>Enables/disables the entity at runtime.</td></tr>
+            <tr><td><strong>Persistent</strong></td><td>If checked, the entity survives level transitions.</td></tr>
+            <tr><td><strong>Parent</strong></td><td>Shows current parent. Click <strong>Clear</strong> to unparent.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Component List</h2>
+        <p>Each attached component appears as a collapsible section with:</p>
+        <ul>
+          <li>A <strong>checkbox</strong> to enable/disable without removing</li>
+          <li>A <strong>collapsible header</strong> — click to expand/collapse fields</li>
+          <li>A <strong><code>...</code> menu</strong> — contains Delete and <strong>Help…</strong></li>
+        </ul>
+
+        <h2>Adding Components</h2>
+        <p>Scroll to the bottom and click <strong>Add Component</strong>. A popup lists all available types. Each entity can have at most one of each type.</p>
+
+        <h2>Undo / Redo</h2>
+        <p>All property changes are recorded in the undo history (up to 50 actions).</p>
+        <div class="shortcut-group">
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z</kbd></div>
+            <span class="shortcut-desc">Undo</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Y</kbd></div>
+            <span class="shortcut-desc">Redo</span>
+          </div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('entity-list')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Entity List</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('level-settings')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Level Settings</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           LEVEL SETTINGS
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-level-settings">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Level Settings</h1>
+        <p class="page-subtitle">Properties that apply to the entire level.</p>
+
+        <h2>Name vs ID</h2>
+        <ul>
+          <li><strong>Name</strong> — Human-readable label shown in the Project Explorer. Can contain spaces.</li>
+          <li><strong>ID</strong> — A unique string identifier used by the <a onclick="navigate('comp-transition')">Transition component</a> to reference this level from other levels. Keep it short and unique (e.g. <code>"level_01"</code>).</li>
+        </ul>
+
+        <div class="callout warn">
+          <span class="callout-icon">⚠</span>
+          <div>The Level ID must be unique across your project. Duplicate IDs will cause transitions to break at runtime.</div>
+        </div>
+
+        <h2>Background</h2>
+        <ul>
+          <li><strong>Background Color</strong> — Clear color shown behind all geometry.</li>
+          <li><strong>Skybox</strong> — Select a skybox preset from the dropdown, or leave empty for solid color.</li>
+        </ul>
+
+        <h2>Gravity</h2>
+        <p>Sets the global gravity vector applied to all physics objects in the level. Default: <code>(0, -9.8, 0)</code> (downward).</p>
+
+        <h2>Statistics</h2>
+        <p>The bottom of the panel shows read-only stats: total entity count, active entity count, and component counts by type.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('properties')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Properties Panel</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('debug-panel')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Debug Panel</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           DEBUG PANEL
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-debug-panel">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Debug Panel</h1>
+        <p class="page-subtitle">Runtime diagnostics, overlay controls, and camera info. Toggle with <kbd>F3</kbd>.</p>
+
+        <h2>Camera Tab</h2>
+        <p>Shows state for both cameras — position, direction, yaw/pitch. Buttons: <strong>Reset Editor Camera</strong> (returns to origin), <strong>Teleport to Level Camera</strong>.</p>
+
+        <h2>Entities Tab</h2>
+        <p>Total entity count, active entity count, selected entity info (name, ID, role, component mask), and a <strong>Jump to Selected</strong> button.</p>
+
+        <h2>Rendering Tab</h2>
+        <p>Per-frame stats: draw call count, instance count, mesh count, approximate GPU memory.</p>
+
+        <h2>Visuals Tab</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Toggle</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Grid</td><td>World grid on the XZ plane</td></tr>
+            <tr><td>Axes</td><td>World X/Y/Z axis lines at origin</td></tr>
+            <tr><td>Entity Markers</td><td>Dot markers at entity positions</td></tr>
+            <tr><td>Bounding Boxes</td><td>Wireframe collider/bounds overlays</td></tr>
+            <tr><td>Camera Frustum</td><td>Visualize the level camera's view frustum</td></tr>
+            <tr><td>Light Gizmos</td><td>Show light source position and direction</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('level-settings')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Level Settings</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('asset-browser')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Asset Browser</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           ASSET BROWSER
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-asset-browser">
+        <div class="page-eyebrow">Level Editor</div>
+        <h1>Asset Browser</h1>
+        <p class="page-subtitle">Browse and place assets from your project's <code>assets/</code> folder.</p>
+
+        <h2>Asset Types</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Type</th><th>Extensions</th></tr></thead>
+          <tbody>
+            <tr><td>Model</td><td><code>.glb</code>, <code>.gltf</code></td></tr>
+            <tr><td>Texture</td><td><code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.bmp</code></td></tr>
+            <tr><td>Audio</td><td><code>.wav</code>, <code>.ogg</code></td></tr>
+            <tr><td>Level</td><td><code>.json</code></td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Browsing</h2>
+        <ul>
+          <li>Use the <strong>search bar</strong> to filter by filename.</li>
+          <li>Use the <strong>Type</strong> dropdown to show only one asset category.</li>
+          <li>Click <strong>Refresh</strong> to re-scan after adding files on disk.</li>
+        </ul>
+
+        <h2>Placing a Model</h2>
+        <ol class="steps">
+          <li><div><strong>Select a model asset</strong> by clicking it in the browser.</div></li>
+          <li><div><strong>Click Place</strong> — the editor enters placement mode.</div></li>
+          <li><div><strong>Click in the viewport</strong> to drop a new entity with a Render component at the cursor position.</div></li>
+          <li><div><strong>Press Escape</strong> to cancel placement mode.</div></li>
+        </ol>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('debug-panel')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Debug Panel</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('components')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Components</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           COMPONENTS OVERVIEW
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-components">
+        <div class="page-eyebrow">Components</div>
+        <h1>Components</h1>
+        <p class="page-subtitle">Components attach data and behavior to entities. Each entity stores a bitmask allowing O(1) component presence checks.</p>
+
+        <div class="component-grid">
+          <span class="component-badge" onclick="navigate('comp-transform')">Transform</span>
+          <span class="component-badge" onclick="navigate('comp-render')">Render</span>
+          <span class="component-badge" onclick="navigate('comp-collider')">Collider</span>
+          <span class="component-badge" onclick="navigate('comp-camera')">Camera</span>
+          <span class="component-badge" onclick="navigate('comp-script')">Script</span>
+          <span class="component-badge" onclick="navigate('comp-spawnpoint')">Spawn Point</span>
+          <span class="component-badge" onclick="navigate('comp-transition')">Transition</span>
+          <span class="component-badge" onclick="navigate('comp-light')">Light</span>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Component</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><a onclick="navigate('comp-transform')">Transform</a></td><td>Position, rotation, scale — every entity has one</td></tr>
+            <tr><td><a onclick="navigate('comp-render')">Render</a></td><td>Attach a 3D model for rendering</td></tr>
+            <tr><td><a onclick="navigate('comp-collider')">Collider</a></td><td>Collision or trigger volume (Box / Sphere / Capsule)</td></tr>
+            <tr><td><a onclick="navigate('comp-camera')">Camera</a></td><td>Level camera with four modes</td></tr>
+            <tr><td><a onclick="navigate('comp-script')">Script</a></td><td>Attach scripts with editable parameters</td></tr>
+            <tr><td><a onclick="navigate('comp-spawnpoint')">Spawn Point</a></td><td>Named spawn location for level transitions</td></tr>
+            <tr><td><a onclick="navigate('comp-transition')">Transition</a></td><td>Trigger a level transition on overlap</td></tr>
+            <tr><td><a onclick="navigate('comp-light')">Light</a></td><td>Directional, point, or spot light</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Entity Roles and Valid Components</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Role</th><th>Typical Components</th></tr></thead>
+          <tbody>
+            <tr><td>Scene</td><td>Transform, Render, Light, Camera</td></tr>
+            <tr><td>Prop</td><td>Transform, Render, Collider</td></tr>
+            <tr><td>Character</td><td>Transform, Render, Collider, Script, Camera</td></tr>
+            <tr><td>System</td><td>Transform, Script, SpawnPoint, Transition</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('asset-browser')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Asset Browser</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-transform')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Transform</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           TRANSFORM
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-transform">
+        <div class="page-eyebrow">Components</div>
+        <h1>Transform</h1>
+        <p class="page-subtitle">Position, rotation, and scale. Every entity has one — it cannot be removed.</p>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Position</td><td><code>vec3</code></td><td>World-space position (or parent-relative when parented)</td></tr>
+            <tr><td>Rotation</td><td><code>vec3</code> deg</td><td>Euler angles in degrees, applied as YXZ order</td></tr>
+            <tr><td>Scale</td><td><code>vec3</code></td><td>Local scale per axis</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Parented Entities</h2>
+        <p>When an entity has a parent, Transform values in the Properties panel are <strong>relative to the parent's transform</strong>. World-space values are computed from the hierarchy and cached in the <code>HierarchyComponent</code>.</p>
+
+        <h2>Editing</h2>
+        <ul>
+          <li>Use <strong>Move</strong> (<kbd>W</kbd>), <strong>Rotate</strong> (<kbd>E</kbd>), <strong>Scale</strong> (<kbd>R</kbd>) tools for interactive gizmo editing.</li>
+          <li>Type values directly into the XYZ fields in Properties for precise entry.</li>
+        </ul>
+
+        <div class="callout tip">
+          <span class="callout-icon">✦</span>
+          <div>All transform changes are recorded in the undo history (up to 50 actions). Use <kbd>Ctrl</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Y</kbd> freely.</div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('components')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Components</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-render')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Render</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           RENDER
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-render">
+        <div class="page-eyebrow">Components</div>
+        <h1>Render</h1>
+        <p class="page-subtitle">Attaches a glTF 3D model to an entity for rendering.</p>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Model</td><td>Path to <code>.glb</code> or <code>.gltf</code>. Browse via asset dropdown.</td></tr>
+            <tr><td>Color</td><td>RGBA tint applied over the model's base material.</td></tr>
+            <tr><td>Visible</td><td>Show/hide the mesh without removing the component.</td></tr>
+            <tr><td>Cast Shadows</td><td>Whether this mesh casts shadows onto other surfaces.</td></tr>
+            <tr><td>Receive Shadows</td><td>Whether this mesh receives shadows from other objects.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Model Loading</h2>
+        <p>Models are loaded from the <code>assets/</code> folder relative to the project root. Use the Asset Browser to place models directly, or type the path into the Model field.</p>
+        <p>Supported formats: <code>.glb</code> (preferred), <code>.gltf</code>.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-transform')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Transform</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-collider')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Collider</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           COLLIDER
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-collider">
+        <div class="page-eyebrow">Components</div>
+        <h1>Collider</h1>
+        <p class="page-subtitle">Defines a collision or trigger volume for physics detection.</p>
+
+        <h2>Shape Types</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Shape</th><th>Parameters</th><th>Use Case</th></tr></thead>
+          <tbody>
+            <tr><td>Box</td><td>Half-extents XYZ</td><td>Rectangular objects, walls, floors</td></tr>
+            <tr><td>Sphere</td><td>Radius</td><td>Rounded objects, projectiles</td></tr>
+            <tr><td>Capsule</td><td>Radius + Height</td><td>Characters, upright cylinders</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Fields</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Shape</td><td>Box, Sphere, or Capsule</td></tr>
+            <tr><td>Is Trigger</td><td>Overlaps fire trigger events but cause no physical response</td></tr>
+            <tr><td>Offset</td><td>XYZ offset from the entity's Transform position</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Trigger vs Solid</h2>
+        <ul>
+          <li><strong>Solid</strong> — Blocks movement and fires Collision events.</li>
+          <li><strong>Trigger</strong> — Passes through but fires TriggerEnter / TriggerExit / TriggerStay events.</li>
+        </ul>
+        <p>Triggers are commonly used for pickup zones, damage areas, and level transitions.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-render')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Render</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-camera')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Camera</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           CAMERA
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-camera">
+        <div class="page-eyebrow">Components</div>
+        <h1>Camera</h1>
+        <p class="page-subtitle">Makes an entity a level camera. Press <kbd>F1</kbd> to switch between editor and level cameras.</p>
+
+        <h2>Modes</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mode</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Free</td><td>Flies freely; direction and movement controlled by input</td></tr>
+            <tr><td>Orbital</td><td>Orbits around a target entity at a fixed distance</td></tr>
+            <tr><td>Follow</td><td>Smoothly follows a target entity from behind</td></tr>
+            <tr><td>Fixed</td><td>Stationary; only FOV and clipping planes apply</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Fields</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>FOV</td><td>Field of view in degrees (typically 60–90)</td></tr>
+            <tr><td>Near</td><td>Near clipping plane — keep as large as practical to preserve depth precision</td></tr>
+            <tr><td>Far</td><td>Far clipping plane</td></tr>
+            <tr><td>Target Entity</td><td>For Orbital and Follow modes: entity to orbit/follow</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="callout note">
+          <span class="callout-icon">ℹ</span>
+          <div>For advanced behavior (smoothing, spring damping, collision avoidance), use the <strong>Camera Rig</strong> component alongside Camera. It provides 7 independently-enabled modules.</div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-collider')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Collider</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-script')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Script</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           SCRIPT
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-script">
+        <div class="page-eyebrow">Components</div>
+        <h1>Script</h1>
+        <p class="page-subtitle">Binds one or more scripts to an entity.</p>
+
+        <h2>How Scripts Work</h2>
+        <p>Scripts are registered in <code>src/scripts/</code> and appear in the script dropdown. Each entity can have a Script component with multiple script instances. Each instance can define <strong>parameters</strong> (strings, numbers, booleans, entity references) that are editable in the Properties panel without recompiling.</p>
+
+        <h2>Reloading Scripts</h2>
+        <p>After editing script source files, click <strong>Reload Scripts</strong> in the Toolbar. The button becomes active when the engine detects modified files.</p>
+
+        <h2>Script Parameters</h2>
+        <p>Hover over a parameter label in the Properties panel to see its description tooltip.</p>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-camera')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Camera</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-spawnpoint')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Spawn Point</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           SPAWN POINT
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-spawnpoint">
+        <div class="page-eyebrow">Components</div>
+        <h1>Spawn Point</h1>
+        <p class="page-subtitle">Marks an entity as a named spawn location.</p>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Spawn Tag</td><td>String identifier (e.g. <code>"entrance"</code>, <code>"respawn"</code>)</td></tr>
+            <tr><td>Spawn On Load</td><td>If checked, associated entities spawn automatically when the level loads</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>How Spawn Points Work</h2>
+        <p>Spawn points are referenced by their <strong>Spawn Tag</strong>. When a Transition fires, the player appears at the spawn point with the matching tag in the target level. Tags must match exactly.</p>
+
+        <h2>Multiple Spawn Points</h2>
+        <p>A level can have multiple spawn points with different tags:</p>
+        <ul>
+          <li><code>"entrance"</code> — arriving from the previous level</li>
+          <li><code>"respawn"</code> — reappearing after death</li>
+          <li><code>"secret_path"</code> — alternate entrance</li>
+        </ul>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-script')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Script</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-transition')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Transition</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           TRANSITION
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-transition">
+        <div class="page-eyebrow">Components</div>
+        <h1>Transition</h1>
+        <p class="page-subtitle">Triggers a level transition when a player enters the entity's collider.</p>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Target Level</td><td>The <strong>Level ID</strong> string of the destination level (set in Level Settings)</td></tr>
+            <tr><td>Target Spawn</td><td>Spawn tag in the target level where the player appears</td></tr>
+            <tr><td>Requires Input</td><td>If checked, the player must press an action button inside the collider</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Setup Checklist</h2>
+        <ol class="steps">
+          <li><div>Add a <a onclick="navigate('comp-collider')"><strong>Collider</strong></a> to the same entity (typically with Is Trigger enabled).</div></li>
+          <li><div>Set <strong>Target Level</strong> to the <code>ID</code> of the destination level (not its name).</div></li>
+          <li><div>Set <strong>Target Spawn</strong> to the <code>Spawn Tag</code> of a Spawn Point in the destination level.</div></li>
+          <li><div>In the destination level, ensure a Spawn Point entity has a matching tag.</div></li>
+        </ol>
+
+        <div class="callout warn">
+          <span class="callout-icon">⚠</span>
+          <div>Target Level uses the <strong>Level ID</strong>, not the level name. Check Level Settings if transitions aren't firing.</div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-spawnpoint')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Spawn Point</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('comp-light')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Light</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           LIGHT
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-comp-light">
+        <div class="page-eyebrow">Components</div>
+        <h1>Light</h1>
+        <p class="page-subtitle">Adds a light source to an entity.</p>
+
+        <h2>Light Types</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Directional</td><td>Infinite light like the sun. Direction from entity rotation.</td></tr>
+            <tr><td>Point</td><td>Omnidirectional, fades with distance. Position from transform.</td></tr>
+            <tr><td>Spot</td><td>Cone-shaped with inner/outer cone angles. Position + direction from transform.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2>Fields</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Field</th><th>Types</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>Color</td><td>All</td><td>RGB color of the emitted light</td></tr>
+            <tr><td>Intensity</td><td>All</td><td>Brightness multiplier</td></tr>
+            <tr><td>Range</td><td>Point, Spot</td><td>Maximum distance the light reaches</td></tr>
+            <tr><td>Inner Cone Angle</td><td>Spot</td><td>Degrees — full-intensity cone</td></tr>
+            <tr><td>Outer Cone Angle</td><td>Spot</td><td>Degrees — falloff zone</td></tr>
+            <tr><td>Cast Shadows</td><td>All</td><td>Enables shadow map — higher GPU cost</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="callout note">
+          <span class="callout-icon">ℹ</span>
+          <div>Keep the number of shadow-casting lights low — each adds a shadow map render pass. Toggle light gizmos in the Debug Panel › Visuals tab to visualize placement.</div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-transition')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Transition</span>
+          </div>
+          <div class="page-nav-btn next" onclick="navigate('shortcuts')">
+            <span class="pnb-dir">Next →</span>
+            <span class="pnb-title">Keyboard Shortcuts</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════════
+           SHORTCUTS
+      ═══════════════════════════════════ -->
+      <div class="page" id="page-shortcuts">
+        <div class="page-eyebrow">Reference</div>
+        <h1>Keyboard Shortcuts</h1>
+        <p class="page-subtitle">Complete shortcut reference for the Rami level editor.</p>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">Tools</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>1</kbd> <kbd>Q</kbd></div>
+            <span class="shortcut-desc">Select tool</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>2</kbd> <kbd>W</kbd></div>
+            <span class="shortcut-desc">Move tool</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>3</kbd> <kbd>E</kbd></div>
+            <span class="shortcut-desc">Rotate tool</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>4</kbd> <kbd>R</kbd></div>
+            <span class="shortcut-desc">Scale tool</span>
+          </div>
+        </div>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">File</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>S</kbd></div>
+            <span class="shortcut-desc">Save current level</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>S</kbd></div>
+            <span class="shortcut-desc">Save As</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>O</kbd></div>
+            <span class="shortcut-desc">Open level file</span>
+          </div>
+        </div>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">Edit</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z</kbd></div>
+            <span class="shortcut-desc">Undo</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Y</kbd></div>
+            <span class="shortcut-desc">Redo</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Ctrl</kbd><kbd>D</kbd></div>
+            <span class="shortcut-desc">Duplicate selected entity</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Delete</kbd></div>
+            <span class="shortcut-desc">Delete selected entity</span>
+          </div>
+        </div>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">View</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>F1</kbd></div>
+            <span class="shortcut-desc">Toggle editor / level camera</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>F3</kbd></div>
+            <span class="shortcut-desc">Toggle Debug Panel</span>
+          </div>
+        </div>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">Mode</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>Tab</kbd></div>
+            <span class="shortcut-desc">Toggle editor / play mode</span>
+          </div>
+        </div>
+
+        <div class="shortcut-group">
+          <div class="shortcut-group-label">Editor Camera</div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+            <span class="shortcut-desc">Move forward / left / backward / right</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys"><kbd>C</kbd> <kbd>V</kbd></div>
+            <span class="shortcut-desc">Move up / down</span>
+          </div>
+          <div class="shortcut-row">
+            <div class="shortcut-keys" style="font-size:12px; color: var(--text-muted);">RMB + Drag</div>
+            <span class="shortcut-desc">Look around (rotate camera)</span>
+          </div>
+        </div>
+
+        <div class="page-nav">
+          <div class="page-nav-btn" onclick="navigate('comp-light')">
+            <span class="pnb-dir">← Previous</span>
+            <span class="pnb-title">Light</span>
+          </div>
+          <div></div>
+        </div>
+      </div>
+
+    </main>
+  </div><!-- /content-wrap -->
+</div><!-- /layout -->
+
+<script>
+// ──────────────────────────────────────────────
+// NAVIGATION
+// ──────────────────────────────────────────────
+const pageMap = {
+  'home':             'page-home',
+  'overview':         'page-overview',
+  'installation':     'page-installation',
+  'first-level':      'page-first-level',
+  'toolbar':          'page-toolbar',
+  'project-explorer': 'page-project-explorer',
+  'entity-list':      'page-entity-list',
+  'properties':       'page-properties',
+  'level-settings':   'page-level-settings',
+  'debug-panel':      'page-debug-panel',
+  'asset-browser':    'page-asset-browser',
+  'components':       'page-components',
+  'comp-transform':   'page-comp-transform',
+  'comp-render':      'page-comp-render',
+  'comp-collider':    'page-comp-collider',
+  'comp-camera':      'page-comp-camera',
+  'comp-script':      'page-comp-script',
+  'comp-spawnpoint':  'page-comp-spawnpoint',
+  'comp-transition':  'page-comp-transition',
+  'comp-light':       'page-comp-light',
+  'shortcuts':        'page-shortcuts',
+};
+
+let currentPage = 'home';
+
+function navigate(pageId) {
+  if (!pageMap[pageId]) return;
+
+  // Hide all pages
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  // Show target
+  const target = document.getElementById(pageMap[pageId]);
+  if (target) target.classList.add('active');
+
+  // Update sidebar active
+  document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
+  const navBtns = document.querySelectorAll('.nav-item');
+  navBtns.forEach(btn => {
+    if (btn.getAttribute('onclick') === `navigate('${pageId}')`) {
+      btn.classList.add('active');
+    }
+  });
+
+  currentPage = pageId;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  // Close search
+  document.getElementById('search-results').classList.remove('open');
+  document.getElementById('search-input').value = '';
+}
+
+// ──────────────────────────────────────────────
+// SEARCH
+// ──────────────────────────────────────────────
+const searchIndex = [
+  { title: 'Introduction', section: 'Getting Started', page: 'home', keywords: 'rami engine vulkan framework cartridge' },
+  { title: 'Overview', section: 'Getting Started', page: 'overview', keywords: 'cartridge architecture editor play mode camera' },
+  { title: 'Installation', section: 'Getting Started', page: 'installation', keywords: 'build cmake vulkan glfw shader compile spv' },
+  { title: 'First Level', section: 'Getting Started', page: 'first-level', keywords: 'tutorial walkthrough project level entity render save' },
+  { title: 'Toolbar', section: 'Level Editor', page: 'toolbar', keywords: 'select move rotate scale tool snap grid script reload' },
+  { title: 'Project Explorer', section: 'Level Editor', page: 'project-explorer', keywords: 'project level file new open save' },
+  { title: 'Entity List', section: 'Level Editor', page: 'entity-list', keywords: 'entity list hierarchy reparent filter search delete duplicate' },
+  { title: 'Properties Panel', section: 'Level Editor', page: 'properties', keywords: 'properties entity component add remove undo redo name tag role' },
+  { title: 'Level Settings', section: 'Level Editor', page: 'level-settings', keywords: 'level name id background skybox gravity statistics' },
+  { title: 'Debug Panel', section: 'Level Editor', page: 'debug-panel', keywords: 'debug camera entities rendering visuals grid axes bounding boxes frustum' },
+  { title: 'Asset Browser', section: 'Level Editor', page: 'asset-browser', keywords: 'asset model texture audio place browse refresh filter glb gltf' },
+  { title: 'Components', section: 'Components', page: 'components', keywords: 'component overview bitmask role scene prop character system' },
+  { title: 'Transform', section: 'Components', page: 'comp-transform', keywords: 'transform position rotation scale euler parent hierarchy' },
+  { title: 'Render', section: 'Components', page: 'comp-render', keywords: 'render model gltf glb color tint shadow visible instanced' },
+  { title: 'Collider', section: 'Components', page: 'comp-collider', keywords: 'collider box sphere capsule trigger solid physics offset' },
+  { title: 'Camera', section: 'Components', page: 'comp-camera', keywords: 'camera free orbital follow fixed fov near far target rig' },
+  { title: 'Script', section: 'Components', page: 'comp-script', keywords: 'script reload hot parameters lua c++' },
+  { title: 'Spawn Point', section: 'Components', page: 'comp-spawnpoint', keywords: 'spawn point tag load transition respawn entrance' },
+  { title: 'Transition', section: 'Components', page: 'comp-transition', keywords: 'transition level target spawn requires input trigger' },
+  { title: 'Light', section: 'Components', page: 'comp-light', keywords: 'light directional point spot intensity range shadow cone' },
+  { title: 'Keyboard Shortcuts', section: 'Reference', page: 'shortcuts', keywords: 'shortcuts keys keyboard ctrl z y s d undo redo save delete duplicate' },
+];
+
+const searchInput = document.getElementById('search-input');
+const searchResults = document.getElementById('search-results');
+
+searchInput.addEventListener('input', function() {
+  const q = this.value.trim().toLowerCase();
+  if (!q) {
+    searchResults.classList.remove('open');
+    return;
+  }
+  const matches = searchIndex.filter(item =>
+    item.title.toLowerCase().includes(q) ||
+    item.section.toLowerCase().includes(q) ||
+    item.keywords.includes(q)
+  );
+  if (matches.length === 0) {
+    searchResults.innerHTML = '<div class="sr-empty">No results found</div>';
+  } else {
+    searchResults.innerHTML = matches.slice(0, 8).map(m =>
+      `<div class="search-result-item" onclick="navigate('${m.page}')">
+        <div class="sr-title">${m.title}</div>
+        <div class="sr-section">${m.section}</div>
+      </div>`
+    ).join('');
+  }
+  searchResults.classList.add('open');
+});
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.topbar-search')) {
+    searchResults.classList.remove('open');
+  }
+});
+
+searchInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    searchResults.classList.remove('open');
+    this.blur();
+  }
+});
+
+// Keyboard shortcut to focus search
+document.addEventListener('keydown', function(e) {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    e.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+  }
+});
+</script>
+</body>
+</html>
