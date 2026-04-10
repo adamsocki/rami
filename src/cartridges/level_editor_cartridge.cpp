@@ -21,6 +21,7 @@
 #include "../editor/asset_browser.h"
 #include "../editor/undo_redo.h"
 #include "../editor/entity_picker.h"
+#include "../editor/help_system.h"
 #include "../platform/file_dialog.h"
 #include "../vulkan.h"
 #include "../input/input_manager.h"
@@ -253,6 +254,9 @@ void LevelEditorCartridgeInit(void) {
     
     // Initialize undo/redo system
     InitUndoRedo();
+
+    // Initialize in-editor help system
+    InitHelpSystem();
     SetUndoRedoLevel(&state->levelData);
 
     // Model cache for glTF assets referenced by render components

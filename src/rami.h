@@ -18,14 +18,14 @@ struct Rami {
     int windowWidth;
     int windowHeight;
     int shouldClose;
-    
+
     float backgroundColor[3];
-    
+
     double mouseX;
     double mouseY;
     int mouseButtonLeft;
     int mouseButtonRight;
-    
+
     double deltaTime;
     double lastTime;
 

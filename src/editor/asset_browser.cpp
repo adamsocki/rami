@@ -1,5 +1,6 @@
 #include "asset_browser.h"
 #include "editor_state.h"
+#include "help_system.h"
 #include "../log.h"
 #include "../../external/imgui/imgui.h"
 #include <string.h>
@@ -365,6 +366,7 @@ void RenderAssetBrowserUI(void) {
     if (!g_asset_browser.show_browser) return;
 
     if (ImGui::Begin("Asset Browser", (bool*)&g_asset_browser.show_browser)) {
+        HelpButton("asset_browser");
         // Compact toolbar row: Refresh + Type Filter
         if (ImGui::Button("Refresh")) {
             RefreshAssets();

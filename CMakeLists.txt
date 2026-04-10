@@ -111,6 +111,7 @@ set(EDITOR_SOURCES
     src/editor/undo_redo.cpp
     src/editor/debug_render.cpp
     src/editor/entity_picker.cpp
+    src/editor/help_system.cpp
 )
 
 # Level sources

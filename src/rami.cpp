@@ -5,6 +5,7 @@
 #include "editor/editor_state.h"
 #include "platform/file_dialog.h"
 #include "scripts/script_library.h"
+#include "log.h"
 
 struct Rami* rami = NULL;
 

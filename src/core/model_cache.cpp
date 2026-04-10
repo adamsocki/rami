@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <cstdlib>
 
 struct ModelCacheEntry {
     char model_path[MODEL_CACHE_PATH_LEN];

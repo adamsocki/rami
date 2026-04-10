@@ -1,4 +1,5 @@
 #include "editor_ui.h"
+#include "help_system.h"
 #include "asset_browser.h"
 #include "camera_preview_ui.h"
 #include "camera_rig_editor.h"
@@ -266,39 +267,45 @@ static int RenderColoredButton(const char* label, ImVec4 color) {
     return result;
 }
 
-static bool RenderComponentHeader(const char* label, int* enabled, enum ComponentType type, struct LEEntityHandle handle) {
+static bool RenderComponentHeader(const char* label, int* enabled, enum ComponentType type, struct LEEntityHandle handle, const char* help_topic_id) {
     ImGui::PushID(label);
-    
+
     float avail_width = ImGui::GetContentRegionAvail().x;
     float kebab_width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x;
-    
+
     // Checkbox for enabled state
     bool is_enabled = (*enabled != 0);
     if (ImGui::Checkbox("##enabled", &is_enabled)) {
         *enabled = is_enabled ? 1 : 0;
         MarkLevelDirty();
     }
-    
+
     ImGui::SameLine();
-    
+
     // Collapsing header with adjusted width to leave room for kebab
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap;
     bool open = ImGui::CollapsingHeader(label, flags);
-    
+
     // Kebab menu button
     ImGui::SameLine(avail_width - kebab_width + ImGui::GetStyle().ItemSpacing.x);
     if (ImGui::Button("...##kebab", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()))) {
         ImGui::OpenPopup("ComponentContext");
     }
-    
+
     if (ImGui::BeginPopup("ComponentContext")) {
         if (ImGui::MenuItem("Delete")) {
             EditorRemoveComponent(handle, type);
             MarkLevelDirty();
         }
+        if (help_topic_id && help_topic_id[0] != '\0') {
+            ImGui::Separator();
+            if (ImGui::MenuItem("Help...")) {
+                OpenHelpTopic(help_topic_id);
+            }
+        }
         ImGui::EndPopup();
     }
-    
+
     ImGui::PopID();
     return open;
 }
@@ -720,6 +727,8 @@ void RenderEditorUI(void) {
         RenderEntityPickerPopup(g_editor_state.level);
     }
 
+    RenderHelpModal();
+
     SyncIntState();
 }
 
@@ -971,6 +980,7 @@ void RenderToolbar(void) {
     if (ImGui::Begin("Toolbar", NULL, flags)) {
         UpdateScriptWatcher(&g_script_watcher);
 
+        HelpButton("toolbar");
         ImGui::TextDisabled("TOOLS");
         ImGui::Spacing();
 
@@ -1040,6 +1050,7 @@ void RenderToolbar(void) {
 
 void RenderProjectExplorer(void) {
     if (ImGui::Begin("Project Explorer", &s_show_project_explorer)) {
+        HelpButton("project_explorer");
         struct ProjectData* project = g_editor_state.project;
         if (!HasLoadedProject(project)) {
             ImGui::TextDisabled("No project loaded");
@@ -1208,6 +1219,7 @@ static void RenderEntityTreeNode(struct LevelData* level, struct LEEntityHandle 
 
 void RenderEntityListPanel(void) {
     if (ImGui::Begin("Entities", &s_show_entity_list)) {
+        HelpButton("entity_list");
         if (!g_editor_state.level) {
             ImGui::TextDisabled("No level loaded");
             ImGui::End();
@@ -1271,6 +1283,7 @@ void RenderEntityListPanel(void) {
 
 void RenderPropertyPanel(void) {
     if (ImGui::Begin("Properties", &s_show_property_panel)) {
+        HelpButton("properties");
         if (!g_editor_state.level) {
             ImGui::TextDisabled("No level loaded");
             ImGui::End();
@@ -1377,7 +1390,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (transform && RenderComponentHeader("Transform", &transform->header.enabled, Component_Transform, g_editor_state.selected)) {
+            if (transform && RenderComponentHeader("Transform", &transform->header.enabled, Component_Transform, g_editor_state.selected, "component_transform")) {
                 bool changed = false;
                 const float RAD_TO_DEG = 57.2957795f;
                 const float DEG_TO_RAD = 0.0174532925f;
@@ -1461,7 +1474,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (render && RenderComponentHeader("Render", &render->header.enabled, Component_Render, g_editor_state.selected)) {
+            if (render && RenderComponentHeader("Render", &render->header.enabled, Component_Render, g_editor_state.selected, "component_render")) {
                 bool changed = false;
                 
                 // Model dropdown - shows available models from asset browser
@@ -1576,7 +1589,7 @@ void RenderPropertyPanel(void) {
             );
 
             if (instanced && RenderComponentHeader("Instanced Mesh", &instanced->header.enabled,
-                                                   Component_InstancedMesh, g_editor_state.selected)) {
+                                                   Component_InstancedMesh, g_editor_state.selected, "component_render")) {
                 RenderInstancedMeshComponent(instanced);
             }
         }
@@ -1590,7 +1603,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (collider && RenderComponentHeader("Collider", &collider->header.enabled, Component_Collider, g_editor_state.selected)) {
+            if (collider && RenderComponentHeader("Collider", &collider->header.enabled, Component_Collider, g_editor_state.selected, "component_collider")) {
                 bool changed = false;
                 
                 const char* types[] = { "Box", "Sphere", "Capsule" };
@@ -1629,7 +1642,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (camera && RenderComponentHeader("Camera", &camera->header.enabled, Component_Camera, g_editor_state.selected)) {
+            if (camera && RenderComponentHeader("Camera", &camera->header.enabled, Component_Camera, g_editor_state.selected, "component_camera")) {
                 bool changed = false;
                 
                 const char* modes[] = { "Free", "Orbital", "Follow", "Fixed" };
@@ -1657,7 +1670,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
 
-            if (rig && RenderComponentHeader("Camera Rig", &rig->header.enabled, Component_CameraRig, g_editor_state.selected)) {
+            if (rig && RenderComponentHeader("Camera Rig", &rig->header.enabled, Component_CameraRig, g_editor_state.selected, "component_camera")) {
                 int changed = DrawCameraRigEditorUI(rig);
                 if (changed) MarkLevelDirty();
             }
@@ -1672,7 +1685,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
 
-            if (light && RenderComponentHeader("Light", &light->header.enabled, Component_Light, g_editor_state.selected)) {
+            if (light && RenderComponentHeader("Light", &light->header.enabled, Component_Light, g_editor_state.selected, "component_light")) {
                 bool changed = false;
 
                 const char* types[] = { "Directional", "Point", "Spot" };
@@ -1722,7 +1735,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (script && RenderComponentHeader("Script", &script->header.enabled, Component_Script, g_editor_state.selected)) {
+            if (script && RenderComponentHeader("Script", &script->header.enabled, Component_Script, g_editor_state.selected, "component_script")) {
                 bool changed = false;
                 
                 // Iterate over all script instances
@@ -1950,7 +1963,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (spawn && RenderComponentHeader("Spawn Point", &spawn->header.enabled, Component_SpawnPoint, g_editor_state.selected)) {
+            if (spawn && RenderComponentHeader("Spawn Point", &spawn->header.enabled, Component_SpawnPoint, g_editor_state.selected, "component_spawnpoint")) {
                 bool changed = false;
                 
                 char spawn_tag_buf[32];
@@ -1987,7 +2000,7 @@ void RenderPropertyPanel(void) {
                 g_editor_state.selected
             );
             
-            if (transition && RenderComponentHeader("Transition", &transition->header.enabled, Component_Transition, g_editor_state.selected)) {
+            if (transition && RenderComponentHeader("Transition", &transition->header.enabled, Component_Transition, g_editor_state.selected, "component_transition")) {
                 bool changed = false;
                 
                 // Target level dropdown - shows available level files
@@ -2172,6 +2185,7 @@ void RenderLevelSettingsPanel(void) {
     if (!g_editor_state.level) return;
     
     if (ImGui::Begin("Level Settings", &s_show_level_settings)) {
+        HelpButton("level_settings");
         // Level name
         char name_buf[LEVEL_NAME_LEN];
         strncpy(name_buf, g_editor_state.level->name, LEVEL_NAME_LEN);
@@ -2346,6 +2360,7 @@ void RenderDebugPanel(void) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(320, 200), ImVec2(600, 1200));
 
     if (ImGui::Begin("Debug Panel", &s_show_debug_panel)) {
+        HelpButton("debug_panel");
         // Use tabs for better organization
         if (ImGui::BeginTabBar("DebugTabs", ImGuiTabBarFlags_Reorderable)) {
 
