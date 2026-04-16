@@ -42,11 +42,18 @@ void InitLEEntityTable(struct LEEntityTable* table) {
     table->next_id = 1;  // Start IDs at 1 (0 = invalid)
     table->free_list_count = 0;
     
-    // Initialize all component indices to -1
+    // Initialize all component indices and hierarchy links to -1
     for (int i = 0; i < MAX_LE_ENTITIES; i++) {
         for (int j = 0; j < Component_Count; j++) {
             table->entities[i].component_indices[j] = -1;
         }
+        table->entities[i].parent_index       = -1;
+        table->entities[i].parent_generation  = 0;
+        table->entities[i].first_child_index  = -1;
+        table->entities[i].next_sibling_index = -1;
+        table->entities[i].prev_sibling_index = -1;
+        table->entities[i].child_count        = 0;
+        table->entities[i].hierarchy_depth    = 0;
     }
     
     LOG_SYSTEM("LE Entity table initialized\n");
@@ -124,6 +131,15 @@ struct LEEntityHandle CreateLEEntity(struct LEEntityTable* table, enum EntityRol
     for (int i = 0; i < Component_Count; i++) {
         entity->component_indices[i] = -1;
     }
+
+    // Initialize hierarchy fields to sentinel values (-1 = none)
+    entity->parent_index       = -1;
+    entity->parent_generation  = 0;
+    entity->first_child_index  = -1;
+    entity->next_sibling_index = -1;
+    entity->prev_sibling_index = -1;
+    entity->child_count        = 0;
+    entity->hierarchy_depth    = 0;
 
     table->entity_count++;
 
